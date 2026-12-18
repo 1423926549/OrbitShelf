@@ -1,0 +1,42 @@
+{
+  "name": "orbit-shelf",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
+    "api:migrate": "wrangler d1 migrations apply DB --local",
+    "api:init": "node scripts/init-auth.mjs",
+    "api:dev": "node scripts/local.mjs",
+    "start:local": "node scripts/local.mjs --no-watch",
+    "api:check": "tsc -p worker/tsconfig.json",
+    "api:test": "npm run api:check && node tests/worker.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 1420 --strictPort",
+    "test:ui": "npm run build && node tests/worker.mjs --ui",
+    "desktop": "tauri dev",
+    "build:desktop": "tauri build --no-bundle",
+    "build:installer": "tauri build --bundles nsis",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@noble/hashes": "1.8.0",
+    "@tauri-apps/api": "^2",
+    "lucide-react": "^0.577.0",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260702.1",
+    "@tauri-apps/cli": "^2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "esbuild": "^0.28.2",
+    "hono": "^4.13.22",
+    "miniflare": "^4.20260730.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9",
+    "vite": "^7",
+    "wrangler": "^4.175.0"
+  }
+}

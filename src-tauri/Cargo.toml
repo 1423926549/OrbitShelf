@@ -1,0 +1,22 @@
+[package]
+name = "orbit"
+version = "0.1.0"
+description = "Orbit 星轨应用商店"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rfd = "0.15.4"
+windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_Networking_WinHttp", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_Registry", "Win32_System_Com"] }
+sha2 = "0.11"
+tempfile = "3"
+winreg = "0.56"
+
+[profile.release]
+opt-level = 2
+strip = true

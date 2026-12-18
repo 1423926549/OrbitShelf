@@ -18,6 +18,8 @@ const digest = async (s: string) => hex(await crypto.subtle.digest('SHA-256', en
 const valid = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s)
 export const ready = (env: Env) => valid(env.ORBIT_AUTH_KEY)
 const bytes = (s: string) => Uint8Array.from(s.match(/../g)!, (v) => parseInt(v, 16))
+function keyed(env: Env, message: string): Promise<string>
+function keyed(env: Env, message: string, expected: string): Promise<boolean>
 async function keyed(env: Env, message: string, expected?: string) {
   const key = await crypto.subtle.importKey(
     'raw',
@@ -132,21 +134,38 @@ auth.post('/login', async (c) => {
   if (!valid(data.proof)) fail(400, '请检查密码')
   await limit(c, 'login:' + name, 12)
   const { DB } = c.env
-  const row = await DB.prepare('SELECT user_id,verifier,disabled FROM accounts WHERE username=?')
+  const row = await DB.prepare(
+    'SELECT user_id,verifier,disabled,activation_hash FROM accounts WHERE username=?',
+  )
     .bind(name)
-    .first<{ user_id: string; verifier: string; disabled: number }>()
+    .first<{ user_id: string; verifier: string; disabled: number; activation_hash: string | null }>()
   const match = await keyed(
     c.env,
     'verify:v1:' + name + ':' + data.proof,
     row?.verifier ?? '0'.repeat(64),
   )
   if (!match || !row || row.disabled) fail(401, '用户名或密码错误，或账号已禁用')
+  let verifier = row.verifier
+  if (row.activation_hash !== null) {
+    if (data.activation === undefined) return c.json({ activationRequired: true })
+    if (typeof data.activation !== 'string' || !valid(data.next) || data.next === data.proof)
+      fail(400, '请填写激活码并设置新密码')
+    if (!(await keyed(c.env, 'activate:v1:' + data.activation, row.activation_hash)))
+      fail(401, '管理员激活码无效')
+    verifier = await keyed(c.env, 'verify:v1:' + name + ':' + data.next)
+    const updated = await DB.prepare(
+      'UPDATE accounts SET verifier=?,activation_hash=NULL WHERE user_id=? AND owner=1 AND disabled=0 AND activation_hash=? AND verifier=?',
+    )
+      .bind(verifier, row.user_id, row.activation_hash, row.verifier)
+      .run()
+    if (!updated.meta.changes) fail(409, '管理员已激活，请用新密码登录')
+  }
   const token = random(),
     time = now()
   const [result] = await DB.batch([
     DB.prepare(
-      'INSERT INTO sessions(hash,user_id,expires) SELECT ?,user_id,? FROM accounts WHERE user_id=? AND disabled=0 AND verifier=?',
-    ).bind(await digest(token), time + ttl, row.user_id, row.verifier),
+      'INSERT INTO sessions(hash,user_id,expires) SELECT ?,user_id,? FROM accounts WHERE user_id=? AND disabled=0 AND activation_hash IS NULL AND verifier=?',
+    ).bind(await digest(token), time + ttl, row.user_id, verifier),
     DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(time, row.user_id),
   ])
   if (!result.meta.changes) fail(401, '账号不可用')

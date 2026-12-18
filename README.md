@@ -2,11 +2,13 @@
 
 同一个 Windows 客户端供你和朋友使用。访客可浏览公开应用，注册需要一次性邀请码。只有商店所有者会看到管理页，服务端会逐次检查权限。
 
-## 这台电脑上使用
+## Windows 安装
 
-请使用桌面上的「Orbit 星轨」快捷方式，或打开 `D:\Apps\Orbit\Orbit.exe`。这是便携版，下载设置和本机应用列表保存在旁边的 `OrbitData` 目录。项目里的 `dist-preview` 是开发预览。这台电脑上，从项目内运行的 EXE 在两个外部下载目录都遇到了 Windows 错误 5，相同版本的便携版通过了写入测试。
+从 [GitHub Releases](https://github.com/1423926549/OrbitShelf/releases/latest) 下载 Windows x64 安装程序。正式版连接云端商店，可以直接浏览和下载公开应用。加入私有分享需要管理员提供邀请码。
 
-本地联调时，后端和桌面端各自独立运行。服务未运行时，双击项目里的 `Start-Orbit-Backend.cmd`，或在 `D:\Codex\OrbitShelf` 中打开 PowerShell，单独启动后端。
+## 本地联调
+
+完成下文「本地开发」中的初始化后，双击项目里的 `Start-Orbit-Backend.cmd`，或在项目目录打开 PowerShell，单独启动后端。
 
 ```powershell
 npm run start:local
@@ -91,8 +93,8 @@ npm run build:desktop
 
 `dist-preview/Orbit-demo.exe` 和离线 HTML 是早期示例界面，不能用于真实登录。开发时通过本地 HTTP 服务打开网页，避免使用 file 协议。
 
-## 将来启用 Cloudflare
+## Cloudflare 后端
 
-当前仅在本地运行。上线前应创建独立 D1 和私有 R2，替换 `wrangler.jsonc` 的全零 database_id，应用迁移，使用 Worker Secrets 设置独立的 `ORBIT_AUTH_KEY`。生产管理员需要另行安全初始化，不要把本地默认密码、账号表或会话带到生产环境。
+正式版使用 Cloudflare Workers、D1 和私有 R2。自建服务需要创建独立资源，在 `wrangler.production.jsonc` 中填写自己的绑定并应用所有迁移，使用 Worker Secrets 设置独立的 `ORBIT_AUTH_KEY`。生产管理员需独立初始化并设置一次性激活码，首次激活时更改密码。不要将本地账号、密钥或会话复制到生产环境。
 
 客户端构建前在本地 `.env.production.local` 中将 `VITE_ORBIT_API` 设为完整的 HTTPS Worker 源地址，末尾不带 `/api`。重新构建客户端后测试登录、普通用户权限和下载。本地账号会话、应用和 R2 文件不会自动同步到云端。

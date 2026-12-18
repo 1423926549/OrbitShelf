@@ -1,0 +1,54 @@
+name: Orbit Windows Release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      VITE_ORBIT_API: https://orbit-shelf-api.clean-api.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        run: |
+          rustup default stable
+          npm ci --registry=https://registry.npmjs.org
+      - name: Check production endpoint and build
+        run: |
+          $health = Invoke-RestMethod "$env:VITE_ORBIT_API/api/health"
+          if (!$health.ok -or $health.service -ne 'orbit-shelf-api' -or !$health.loginReady) { throw 'Unexpected API response' }
+          npm run build:installer
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          if (!(Select-String -Path 'dist/assets/*.js' -SimpleMatch $env:VITE_ORBIT_API -Quiet)) { throw 'Missing production endpoint' }
+      - name: Validate executable and installer icons
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $root = 'src-tauri/target/release'
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $setup = "$root/bundle/nsis/Orbit_${version}_x64-setup.exe"
+          New-Item -ItemType Directory -Path release
+          foreach ($path in @("$root/orbit.exe", $setup)) {
+            $icon = [Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path $path).Path)
+            if (!$icon -or $icon.Width -lt 16) { throw "Missing icon on $path" }
+            $bitmap = $icon.ToBitmap()
+            $bitmap.Save((Join-Path (Resolve-Path release).Path ((Split-Path $path -Leaf)+'.png')), [Drawing.Imaging.ImageFormat]::Png)
+            $bitmap.Dispose()
+            $icon.Dispose()
+          }
+          Copy-Item -LiteralPath $setup -Destination release
+          Get-FileHash $setup | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orbit-Windows-x64
+          path: release/
+          if-no-files-found: error
+          retention-days: 14

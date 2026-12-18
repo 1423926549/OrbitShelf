@@ -1,7 +1,7 @@
 import { Miniflare } from 'miniflare'
 import { build } from 'esbuild'
 import { readFileSync } from 'node:fs'
-import { createHash, pbkdf2Sync } from 'node:crypto'
+import { createHash, createHmac, pbkdf2Sync } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { localAdmin } from '../scripts/local-admin.mjs'
@@ -29,7 +29,7 @@ const mf = new Miniflare({
 try {
   const db = await mf.getD1Database('DB')
   await db.batch(
-    ['0001_store', '0002_invites', '0003_uploads']
+    ['0001_store', '0002_invites', '0003_uploads', '0004_activation']
       .map((name) => readFileSync('worker/migrations/' + name + '.sql', 'utf8'))
       .join('\n')
       .split(';')
@@ -56,6 +56,29 @@ try {
     return post('/auth/' + (invite ? 'register' : 'login'), { login, proof, invite, owner: true })
   }
   await localAdmin(db, hash('test-only'))
+  const activation = crypto.randomUUID()
+  const activationHash = createHmac('sha256', Buffer.from(hash('test-only'), 'hex'))
+    .update('activate:v1:' + activation)
+    .digest('hex')
+  await db.prepare('UPDATE accounts SET activation_hash=? WHERE owner=1').bind(activationHash).run()
+  const adminSalt = (await expect(post('/auth/salt', { login: 'admin' }))).salt
+  const proofFor = (password) => pbkdf2Sync(password, adminSalt, 600000, 32, 'sha256').toString('hex')
+  const setup = {
+    login: 'admin',
+    proof: proofFor('123456'),
+    next: proofFor('activated-admin-password'),
+    activation,
+  }
+  assert.deepEqual(await expect(sign('admin', undefined, '123456')), { activationRequired: true })
+  await expect(post('/auth/login', { ...setup, activation: 'wrong' }), 401)
+  assert.equal((await db.prepare('SELECT COUNT(*) n FROM sessions').first()).n, 0)
+  const activated = await expect(post('/auth/login', setup))
+  assert.equal((await expect(req('/store', activated.token))).user.owner, true)
+  await expect(post('/auth/login', setup), 401)
+  await expect(post('/auth/password', { current: setup.next, next: setup.proof }, activated.token))
+  await expect(post('/auth/logout', {}, activated.token))
+  await db.prepare('DELETE FROM login_limits').run()
+  console.log('PASS · owner activation, default password lock and replay rejection')
   const login = async (id) =>
     (await expect(id === 1 ? sign('admin', undefined, '123456') : sign('tester' + id))).token
   await expect(sign('nobody', 'ffff'), 400)

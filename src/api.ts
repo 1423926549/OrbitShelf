@@ -101,12 +101,19 @@ export async function authenticate(
   password: string,
   invite: string | undefined,
   signal: AbortSignal,
+  activation?: { code: string; password: string },
 ) {
   const { salt } = await post<{ salt: string }>('/auth/salt', { login }, signal)
   const proof = await derive(password, salt)
   return post<LoginResult>(
     invite === undefined ? '/auth/login' : '/auth/register',
-    { login, proof, invite },
+    {
+      login,
+      proof,
+      invite,
+      activation: activation?.code,
+      next: activation && (await derive(activation.password, salt)),
+    },
     signal,
   )
 }

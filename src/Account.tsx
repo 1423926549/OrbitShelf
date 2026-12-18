@@ -5,6 +5,7 @@ import type { Member, Invite } from '../shared/store'
 
 export function Login({ finish }: { finish: (token: string) => void }) {
   const [register, setRegister] = useState(false)
+  const [activate, setActivate] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const active = useRef<AbortController | null>(null)
@@ -17,7 +18,7 @@ export function Login({ finish }: { finish: (token: string) => void }) {
         if (busy) return
         const data = new FormData(e.currentTarget)
         const value = (k: string) => String(data.get(k) ?? '')
-        if (register && value('password') !== value('confirm')) {
+        if ((register || activate) && value(activate ? 'next' : 'password') !== value('confirm')) {
           setError('两次输入的密码不一致')
           return
         }
@@ -31,8 +32,11 @@ export function Login({ finish }: { finish: (token: string) => void }) {
             value('password'),
             register ? value('invite') : undefined,
             AbortSignal.any([controller.signal, AbortSignal.timeout(25000)]),
+            activate ? { code: value('activation').trim(), password: value('next') } : undefined,
           )
-          if (!controller.signal.aborted) finish(result.token)
+          if (controller.signal.aborted) return
+          if ('activationRequired' in result) setActivate(true)
+          else finish(result.token)
         } catch (err) {
           if (!controller.signal.aborted) setError((err as Error).message)
         } finally {
@@ -41,30 +45,64 @@ export function Login({ finish }: { finish: (token: string) => void }) {
       }}
     >
       <UserRound size={28} />
-      <h2 id="dialog-title">{register ? '加入星轨' : '登录星轨'}</h2>
-      <label>
-        用户名
-        <input
-          autoFocus
-          name="login"
-          required
-          maxLength={24}
-          autoComplete="username"
-          placeholder="2–24 位中文、字母、数字或下划线"
-        />
-      </label>
-      <label>
-        密码
-        <input
-          name="password"
-          type="password"
-          required
-          minLength={register ? 10 : 1}
-          maxLength={128}
-          autoComplete={register ? 'new-password' : 'current-password'}
-          placeholder={register ? '至少 10 位，建议使用独立长密码' : '输入密码'}
-        />
-      </label>
+      <h2 id="dialog-title">{activate ? '激活管理员' : register ? '加入星轨' : '登录星轨'}</h2>
+      <div hidden={activate} style={{ display: activate ? 'none' : 'contents' }}>
+        <label>
+          用户名
+          <input
+            autoFocus
+            name="login"
+            required
+            maxLength={24}
+            autoComplete="username"
+            placeholder="2–24 位中文、字母、数字或下划线"
+          />
+        </label>
+        <label>
+          密码
+          <input
+            name="password"
+            type="password"
+            required
+            minLength={register ? 10 : 1}
+            maxLength={128}
+            autoComplete={register ? 'new-password' : 'current-password'}
+            placeholder={register ? '至少 10 位，建议使用独立长密码' : '输入密码'}
+          />
+        </label>
+      </div>
+      {activate && (
+        <>
+          <small>首次登录需要本机保存的管理员激活码。以后使用新密码登录。</small>
+          <label>
+            激活码
+            <input
+              name="activation"
+              autoFocus
+              type="password"
+              autoComplete="off"
+              required
+              maxLength={128}
+            />
+          </label>
+          <label>
+            新密码
+            <input
+              name="next"
+              type="password"
+              autoComplete="new-password"
+              placeholder="至少 10 位"
+              required
+              minLength={10}
+              maxLength={128}
+            />
+          </label>
+          <label>
+            确认新密码
+            <input name="confirm" type="password" autoComplete="new-password" required maxLength={128} />
+          </label>
+        </>
+      )}
       {register && (
         <>
           <label>
@@ -88,7 +126,7 @@ export function Login({ finish }: { finish: (token: string) => void }) {
       )}
       {error && <small role="alert">{error}</small>}
       <button type="submit" className="primary" disabled={busy}>
-        {busy ? '请稍候…' : register ? '注册并登录' : '登录'}
+        {busy ? '请稍候…' : activate ? '激活并登录' : register ? '注册并登录' : '登录'}
       </button>
       <button
         className="link blue"
@@ -96,10 +134,11 @@ export function Login({ finish }: { finish: (token: string) => void }) {
         disabled={busy}
         onClick={() => {
           setError('')
-          setRegister(!register)
+          if (activate) setActivate(false)
+          else setRegister(!register)
         }}
       >
-        {register ? '已有账号，去登录' : '使用邀请码注册'}
+        {activate ? '返回登录' : register ? '已有账号，去登录' : '使用邀请码注册'}
       </button>
     </form>
   )

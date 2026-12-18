@@ -34,6 +34,6 @@ export type StoreItem = {
 export type StoreState = { user: User | null; apps: StoreItem[]; loginReady: boolean }
 export type Member = User & { disabled: boolean }
 export type Invite = { id: string; hint: string; expires: number }
-export type LoginResult = { token: string }
+export type LoginResult = { token: string } | { activationRequired: true }
 export const hex = (value: ArrayBuffer) =>
   Array.from(new Uint8Array(value), (n) => n.toString(16).padStart(2, '0')).join('')

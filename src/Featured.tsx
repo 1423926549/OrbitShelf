@@ -1,42 +1,20 @@
+import { useAppImage } from './images'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Pause, Play, Sparkles } from 'lucide-react'
+import { ChevronRight, Sparkles } from 'lucide-react'
 import type { StoreItem } from '../shared/store'
-import { request } from './api'
 import { drawSky } from './sky'
 
 export function Sky({ app, file, reset = false }: { app?: StoreItem; file?: File; reset?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const [src, setSrc] = useState('')
+  const src = useAppImage(app, 'banner', file, reset)
   const id = app?.id || ''
   useEffect(() => {
-    drawSky(canvas.current, id)
-  }, [id])
-  useEffect(() => {
-    let url = ''
-    const abort = new AbortController()
-    setSrc('')
-    function show(blob: Blob) {
-      if (abort.signal.aborted) return
-      url = URL.createObjectURL(blob)
-      setSrc(url)
-    }
-    if (file) show(file)
-    else if (app?.banner && !reset)
-      request('/apps/' + id + '/banner', {
-        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(18000)]),
-      })
-        .then((r) => r.blob())
-        .then(show)
-        .catch(() => {})
-    return () => {
-      abort.abort()
-      if (url) URL.revokeObjectURL(url)
-    }
-  }, [app, file, reset, id])
+    if (canvas.current) drawSky(canvas.current, id)
+  }, [id, app?.banner, file, reset])
   return (
     <>
-      <canvas ref={canvas} aria-hidden="true" />
-      {src && <img className="custom-banner" alt="" src={src} onError={() => setSrc('')} />}
+      {!file && (!app?.banner || reset) && <canvas ref={canvas} aria-hidden="true" />}
+      {src && <img className="custom-banner" alt="" src={src} />}
     </>
   )
 }
@@ -53,7 +31,7 @@ export function Featured({
   details: (app: StoreItem) => void
 }) {
   const [selected, select] = useState('')
-  const [paused, pause] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [paused] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [hover, hovering] = useState(false)
   const [focused, focus] = useState(false)
   const index = Math.max(
@@ -84,7 +62,11 @@ export function Featured({
         if (e.key === 'ArrowLeft') select(previous)
       }}
     >
-      <Sky app={app} key={app.id} />
+      {[app, ...(apps.length > 1 && !paused ? [apps[(index + 1) % apps.length]] : [])].map((item) => (
+        <div key={item.id} className="slide-art" hidden={item !== app}>
+          <Sky app={item} />
+        </div>
+      ))}
       <div className="copy">
         <div className="tag">
           <Sparkles size={16} fill="currentColor" />
@@ -99,24 +81,6 @@ export function Featured({
           </button>
         </div>
       </div>
-      {apps.length > 1 ? (
-        <div className="slide-controls">
-          <button aria-label="上一款精选" onClick={() => select(previous)}>
-            <ChevronLeft size={17} />
-          </button>
-          <span>
-            {index + 1} / {apps.length}
-          </span>
-          <button aria-label="下一款精选" onClick={() => select(next)}>
-            <ChevronRight size={17} />
-          </button>
-          <button aria-label={paused ? '继续轮播' : '暂停轮播'} onClick={() => pause(!paused)}>
-            {paused ? <Play size={13} fill="currentColor" /> : <Pause size={13} fill="currentColor" />}
-          </button>
-        </div>
-      ) : (
-        <div className="catalog-no">ORBIT　 /　{app.category}</div>
-      )}
     </section>
   )
 }

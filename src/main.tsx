@@ -1,3 +1,4 @@
+import { useAppImage, syncImages } from './images'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { invoke, isTauri } from '@tauri-apps/api/core'
@@ -61,27 +62,7 @@ function downloads(key: string): Record<string, string> {
   }
 }
 function SymbolIcon({ app }: { app: Item }) {
-  const [src, setSrc] = useState('')
-  useEffect(() => {
-    setSrc('')
-    if (!app.icon) return
-    let alive = true,
-      url = ''
-    api
-      .request('/apps/' + app.id + '/icon')
-      .then((r) => r.blob())
-      .then((blob) => {
-        if (alive) {
-          url = URL.createObjectURL(blob)
-          setSrc(url)
-        }
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-      if (url) URL.revokeObjectURL(url)
-    }
-  }, [app])
+  const src = useAppImage(app, 'icon')
   return src ? (
     <img className="symbol" alt="" src={src} />
   ) : (
@@ -201,13 +182,14 @@ function Store() {
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [catalog])
-  async function refresh() {
+  async function refresh(reloadImages = false) {
     const seq = ++sequence.current
     try {
       const store = await api.loadStore()
       if (seq !== sequence.current) return
       await detectInstalled(store.apps)
       if (seq !== sequence.current) return
+      syncImages(store.apps, reloadImages)
       setData(store)
       setConnection('ready')
       if (!store.user?.owner) {
@@ -223,6 +205,7 @@ function Store() {
   }
   function resetAccount() {
     ++sequence.current
+    syncImages([])
     setData(guest)
     setPopup(null)
     navigate('发现')
@@ -941,9 +924,9 @@ function Store() {
             {catalog.find((a) => a.id === pending)?.name}　{progress}
           </span>
         ) : (
-          <span>Orbit 星轨　·　0.1.1</span>
+          <span>Orbit 星轨　·　0.1.2</span>
         )}
-        <button className="link" onClick={refresh}>
+        <button className="link" onClick={() => refresh(true)}>
           <RefreshCw size={14} />
           {connection === 'offline'
             ? '连接失败，重试'
@@ -1004,7 +987,7 @@ function Store() {
               cancel={() => setPopup(null)}
               done={() => {
                 setPopup(null)
-                refresh()
+                refresh(true)
                 notice('已保存应用')
               }}
             />

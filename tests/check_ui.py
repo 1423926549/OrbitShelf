@@ -179,10 +179,10 @@ with sync_playwright() as pw:
     page.mouse.move(1,1)
     assert page.locator('.hero h1').inner_text()=='声屿'
     page.locator('.hero h1').get_by_text('光屿',exact=True).wait_for(timeout=11000)
-    click('暂停轮播')
-    click('上一款精选')
+    assert page.locator('.slide-controls').count()==0
+    page.locator('.hero .link').press('ArrowLeft')
     assert page.locator('.hero h1').inner_text()=='声屿'
-    click('下一款精选')
+    page.locator('.hero .link').press('ArrowRight')
     assert page.locator('.hero h1').inner_text()=='光屿'
     click('管理')
     click('取消精选声屿')

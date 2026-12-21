@@ -1,3 +1,4 @@
+import { useAppImage } from './images'
 import { useState, useEffect, useRef } from 'react'
 import {
   PackagePlus,
@@ -47,7 +48,7 @@ export function Editor({
   const [banner, setBanner] = useState<File>()
   const [removeBanner, setRemoveBanner] = useState(false)
   const bannerInput = useRef<HTMLInputElement>(null)
-  const [preview, setPreview] = useState('')
+  const preview = useAppImage(item, 'icon', icon)
   const release = !item || !!pkg
   useEffect(() => {
     if (access === 'selected')
@@ -56,27 +57,6 @@ export function Editor({
         .then((list) => setPeople(list.filter((p) => !p.owner && !p.disabled)))
         .catch((e) => setError(e.message))
   }, [access])
-  useEffect(() => {
-    let active = true,
-      url = ''
-    function show(file: Blob) {
-      if (!active) return
-      url = URL.createObjectURL(file)
-      setPreview(url)
-    }
-    setPreview('')
-    if (icon) show(icon)
-    else if (item?.icon)
-      api
-        .request('/apps/' + item.id + '/icon')
-        .then((r) => r.blob())
-        .then(show)
-        .catch(() => {})
-    return () => {
-      active = false
-      if (url) URL.revokeObjectURL(url)
-    }
-  }, [icon, item])
   return (
     <form
       className="editor app-form"

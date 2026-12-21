@@ -471,40 +471,8 @@ canvas {
 .detail:has(.custom-banner)::before {
   background: linear-gradient(90deg, #080f24f5, #0b142cbb 40%, #0c132c22 80%);
 }
-.slide-controls {
-  position: absolute;
-  right: 3%;
-  bottom: 7%;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  background: #080f29aa;
-  border: 1px solid #a6bcff45;
-  border-radius: 24px;
-  padding: 3px;
-  backdrop-filter: blur(12px);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.slide-controls button {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-}
-.slide-controls button:hover {
-  background: #ffffff24;
-}
-@media (max-width: 680px) {
-  .slide-controls {
-    bottom: auto;
-    top: 10px;
-  }
-  .hero:has(.slide-controls) .copy {
-    max-width: 100%;
-    padding-top: 24px;
-  }
+.slide-art:not([hidden]) {
+  display: contents;
 }
 @media (prefers-reduced-motion: no-preference) {
   .hero canvas,
@@ -608,15 +576,6 @@ canvas {
 }
 .quiet {
   padding: 7px 10px;
-}
-.catalog-no {
-  position: absolute;
-  right: 3%;
-  bottom: 7%;
-  color: #c4daff;
-  letter-spacing: 2.2px;
-  font-size: 11px;
-  font-weight: 550;
 }
 .head {
   margin: 27px 0 3px;
@@ -1109,9 +1068,6 @@ dialog::backdrop {
   }
   .hero h1 {
     font-size: 33px;
-  }
-  .catalog-no {
-    display: none;
   }
   .primary {
     padding: 9px 14px;

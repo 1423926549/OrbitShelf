@@ -22,7 +22,7 @@
       "theme": "Dark"
     }],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost 'self' http://127.0.0.1:8788 https://*.workers.dev; object-src 'none'; base-uri 'none'; frame-src 'none'"
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost 'self' http://127.0.0.1:8788 https://*.workers.dev https://api.github.com; object-src 'none'; base-uri 'none'; frame-src 'none'"
     }
   },
   "bundle": {

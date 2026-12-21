@@ -1608,6 +1608,8 @@ dialog:has(.preferences) {
   margin: 16px 0 12px;
   padding-top: 16px;
 }
+.orbit-update{display:grid;gap:8px;padding:14px 16px;border:1px solid #31466d;border-radius:14px;background:#152342}
+.orbit-update [role='status']{color:var(--bright);font-size:13px}
 .install-option p {
   margin: 9px 0 0;
   color: var(--dim);

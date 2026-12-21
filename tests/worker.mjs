@@ -29,7 +29,7 @@ const mf = new Miniflare({
 try {
   const db = await mf.getD1Database('DB')
   await db.batch(
-    ['0001_store', '0002_invites', '0003_uploads', '0004_activation']
+    ['0001_store', '0002_invites', '0003_uploads', '0004_activation', '0005_featured']
       .map((name) => readFileSync('worker/migrations/' + name + '.sql', 'utf8'))
       .join('\n')
       .split(';')
@@ -93,6 +93,45 @@ try {
   assert(!JSON.stringify(pending).includes(invitation.code))
   await expect(sign('ADMIN', invitation.code), 409)
   const friend = (await expect(sign('tester2', invitation.code.toLowerCase()), 201)).token
+  if (process.argv.includes('--publisher')) {
+    const { port } = await mf.ready
+    await new Promise((resolve, reject) => {
+      const child = spawn(
+        'cargo',
+        [
+          'test',
+          '--release',
+          '--manifest-path',
+          'src-tauri/Cargo.toml',
+          'publish_isolated',
+          '--',
+          '--ignored',
+          '--nocapture',
+        ],
+        {
+          stdio: 'inherit',
+          env: {
+            ...process.env,
+            ORBIT_TEST_PORT: port,
+            ORBIT_TEST_OWNER: owner,
+            ORBIT_TEST_MEMBER: friend,
+          },
+        },
+      )
+      child.on('error', reject)
+      child.on('exit', (code) => (code === 0 ? resolve() : reject(Error('publisher test failed'))))
+    })
+    const created = (await expect(req('/store', owner))).apps
+    assert.equal(created.length, 2)
+    assert.equal((await expect(req('/store'))).apps.length, 1)
+    for (const item of created) {
+      assert.equal(item.version, '0.2.0')
+      const data = await req('/apps/' + item.id + '/download', owner)
+      assert.equal(hash(Buffer.from(await data.arrayBuffer())), item.sha256)
+    }
+    await db.prepare('DELETE FROM apps').run()
+    console.log('PASS · Windows CLI created and upgraded public and private apps')
+  }
   const friendId = (await expect(req('/store', friend))).user.id
   await expect(sign('tester3', invitation.code), 400)
   const other = (await expect(sign('tester3', (await issue()).code), 201)).token
@@ -230,7 +269,10 @@ try {
     'bytes, multipart integrity, retry, resume, replay, range and permissions',
   )
   for (const v of ['public', 'members', 'selected', 'owner']) {
-    const res = await upload(v)
+    const res = await upload(
+      v,
+      v === 'selected' ? { banner: new Blob([png], { type: 'image/png' }) } : {},
+    )
     if (res.status !== 201) console.log('Upload failure', res.status, await res.clone().text())
     ids[v] = (await expect(res, 201)).id
   }
@@ -269,6 +311,14 @@ try {
   }
   await expect(req(route('public', 'download') + '?version=0.1.0'), 409)
   await expect(req(route('selected', 'icon'), other), 404)
+  await expect(req(route('selected', 'banner'), other), 404)
+  const banner = await req(route('selected', 'banner'), friend)
+  assert.equal(banner.headers.get('Content-Type'), 'image/png')
+  assert.equal(hash(new Uint8Array(await banner.arrayBuffer())), hash(png))
+  await expect(upload('selected', { id: ids.selected, version: '0.1.1' }))
+  assert.equal((await req(route('selected', 'banner'), friend)).status, 200)
+  await expect(upload('selected', { id: ids.selected, version: '0.1.2', removeBanner: '1' }))
+  await expect(req(route('selected', 'banner'), friend), 404)
   assert.equal((await req(route('selected', 'icon'), friend)).status, 200)
   await expect(req(route('selected', 'favorite'), friend, 'PUT'))
   assert((await apps(friend)).find((a) => a.id === ids.selected).favorite)
@@ -280,8 +330,13 @@ try {
   await expect(edit(friend, 'public', { published: false }), 403)
   await expect(edit(owner, 'selected', { featured: true }))
   await expect(edit(owner, 'public', { featured: true }))
+  assert.equal((await apps(owner)).filter((a) => a.featured).length, 2)
+  assert.equal((await apps(other)).filter((a) => a.featured).length, 1)
+  await expect(edit(owner, 'public', { featured: false }))
   assert.equal((await apps(owner)).filter((a) => a.featured).length, 1)
+  await expect(edit(friend, 'selected', { featured: false }), 403)
   await expect(edit(owner, 'selected', { published: false }))
+  assert.equal((await apps(owner)).filter((a) => a.featured).length, 0)
   await expect(req(route('selected', 'download'), friend), 404)
   await expect(req('/auth/logout', friend, 'POST'))
   await expect(req('/store', friend), 401)

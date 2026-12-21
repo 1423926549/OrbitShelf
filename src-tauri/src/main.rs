@@ -159,6 +159,20 @@ fn fit_startup_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
 }
 
 fn main() {
+    let mut args = std::env::args_os().skip(1);
+    if let Some(cmd) = args.next().and_then(|s| s.into_string().ok()) {
+        if cmd.starts_with("--orbit-") {
+            let result = downloads::publish::run(&cmd, args.collect());
+            match result {
+                Ok(output) => println!("{output}"),
+                Err(error) => {
+                    eprintln!("{}", serde_json::json!({"error":error}));
+                    std::process::exit(1);
+                }
+            }
+            return;
+        }
+    }
     tauri::Builder::default()
         .setup(|app| {
             let dir = profile(app.handle())?;

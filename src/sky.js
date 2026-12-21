@@ -1,10 +1,13 @@
-export function drawSky(canvas) {
+export function drawSky(canvas, id = '') {
   const ctx = canvas.getContext('2d')
   canvas.width = 1880
   canvas.height = 540
   ctx.scale(2, 2)
-  let seed = 233
+  const hash = [...id].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261)
+  let seed = id ? hash : 233
   const rand = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
+  const variant = id ? hash % 4 : 0
+  canvas.style.filter = id ? 'hue-rotate(' + (((hash >>> 6) % 190) - 88) + 'deg)' : ''
   function glow(x, y, r, ...colors) {
     const g = ctx.createRadialGradient(x, y, 0, x, y, r)
     colors.forEach((s, i) => g.addColorStop(i / (colors.length - 1), s))
@@ -53,8 +56,11 @@ export function drawSky(canvas) {
     ctx.stroke()
   }
   ctx.save()
-  ctx.translate(677, 119)
-  ctx.rotate(-0.35)
+  const cx = id ? 625 + rand() * 121 : 677
+  ctx.translate(cx, id ? 96 + rand() * 34 : 119)
+  ctx.rotate(id ? -0.52 + rand() * 0.92 : -0.35)
+  const scale = [1, 0.77, 0.9, 0.66][variant]
+  ctx.scale(scale, scale)
   const rings = (front) => {
     for (let i = 0; i < 245; i++) {
       const r = 120 + rand() ** 1.45 * 160
@@ -69,7 +75,7 @@ export function drawSky(canvas) {
     ctx.globalAlpha = 1
   }
   disk(0, 0, 155, glow(0, 0, 155, '#cafdff', '#70d4ff8f', '#458bff00'))
-  rings(false)
+  if (variant % 2 === 0) rings(false)
   ctx.save()
   ctx.beginPath()
   ctx.arc(0, 0, 96, 0, Math.PI * 2)
@@ -90,9 +96,15 @@ export function drawSky(canvas) {
   ctx.fillStyle = glow(7, 9, 111, '#eeeeff00', '#dfefff00', '#90aaff00', '#dcfaff')
   ctx.fillRect(-100, -100, 200, 200)
   ctx.restore()
-  rings(true)
+  if (variant % 2 === 0) rings(true)
+  else disk(20, -5, 94, glow(50, 14, 122, '#111533', '#151959', '#1e276dbb', '#3883bf00'))
   ctx.restore()
-  disk(440, 57, 13, glow(433, 48, 20, '#c7ecff', '#738ae1', '#32327f', '#1a295c'))
+  for (let i = 0; i <= variant; i++) {
+    const x = i % 2 ? cx + 136 + rand() * 68 : 405 + rand() * 115
+    const y = 20 + rand() * 135
+    const r = 5 + rand() * 19
+    disk(x, y, r, glow(x - r * 0.55, y - r * 0.7, r * 1.55, '#c7ecff', '#738ae1', '#32327f', '#1a295c'))
+  }
   for (let i = 0; i < 4; i++) {
     ctx.beginPath()
     ctx.moveTo(0, 270)
@@ -102,7 +114,7 @@ export function drawSky(canvas) {
       let y =
         205 +
         i * 19 +
-        Math.sin(x * 0.013 + i) * 16 +
+        Math.sin(x * 0.013 + i + variant) * (10 + variant * 4) +
         Math.sin(x * 0.032 + i * 1.3) * 8 +
         h -
         80 * Math.max(0, (x - 800) / 140)

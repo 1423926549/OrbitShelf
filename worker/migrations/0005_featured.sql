@@ -1,0 +1,2 @@
+DROP INDEX IF EXISTS one_featured;
+ALTER TABLE apps ADD COLUMN banner TEXT;

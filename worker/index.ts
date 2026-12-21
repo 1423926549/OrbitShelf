@@ -53,13 +53,14 @@ api.use('*', session)
 
 type Row = Omit<
   StoreItem,
-  'allowed' | 'published' | 'featured' | 'icon' | 'favorite' | 'canDownload'
+  'allowed' | 'published' | 'featured' | 'icon' | 'banner' | 'favorite' | 'canDownload'
 > & {
   allowed: string
   published: number
   featured: number
   favorite: number
   icon: string | null
+  banner: string | null
   object_key: string
 }
 function permitted(row: Row, user: User | null) {
@@ -72,10 +73,11 @@ function permitted(row: Row, user: User | null) {
   )
 }
 function present(row: Row, user: User | null): StoreItem {
-  const { object_key, allowed, icon, featured, published, favorite, ...fields } = row
+  const { object_key, allowed, icon, banner, featured, published, favorite, ...fields } = row
   return {
     ...fields,
     icon: !!icon,
+    banner: !!banner,
     featured: !!featured,
     published: !!published,
     favorite: !!favorite,
@@ -83,7 +85,7 @@ function present(row: Row, user: User | null): StoreItem {
     ...(user?.owner ? { allowed: JSON.parse(allowed) } : {}),
   }
 }
-const select = `SELECT a.id,a.name,a.category,a.summary,a.description,a.visibility,a.allowed,a.icon,a.published,a.featured,
+const select = `SELECT a.id,a.name,a.category,a.summary,a.description,a.visibility,a.allowed,a.icon,a.banner,a.published,a.featured,
  r.version,r.bytes,r.sha256,r.extension,r.object_key,r.changes,r.created,
  EXISTS(SELECT 1 FROM favorites f WHERE f.app_id=a.id AND f.user_id=?) AS favorite
  FROM apps a JOIN releases r ON r.id=(SELECT id FROM releases WHERE app_id=a.id ORDER BY id DESC LIMIT 1)`
@@ -113,6 +115,12 @@ api.get('/apps/:id/icon', async (c) => {
   const object = row.icon && (await c.env.PACKAGES.get(row.icon))
   if (!object) fail(404, '找不到图标')
   return c.body(object.body, 200, { 'Content-Type': 'image/png' })
+})
+api.get('/apps/:id/banner', async (c) => {
+  const row = await lookup(c, c.req.param('id'))
+  const object = row.banner && (await c.env.PACKAGES.get(row.banner))
+  if (!object) fail(404, '未找到横幅')
+  return c.body(object.body, 200, { 'Content-Type': object.httpMetadata?.contentType ?? 'image/webp' })
 })
 api.get('/apps/:id/download', async (c) => {
   const row = await lookup(c, c.req.param('id'))
@@ -164,11 +172,10 @@ api.patch('/admin/apps/:id', async (c) => {
   const { DB } = c.env,
     row = await lookup(c, c.req.param('id'))
   const change = await c.req.json().catch(() => null)
-  if (change?.featured === true && row.published) {
-    await DB.batch([
-      DB.prepare('UPDATE apps SET featured=0 WHERE featured=1'),
-      DB.prepare('UPDATE apps SET featured=1 WHERE id=? AND published=1').bind(row.id),
-    ])
+  if (typeof change?.featured === 'boolean' && row.published) {
+    await DB.prepare('UPDATE apps SET featured=? WHERE id=? AND published=1')
+      .bind(+change.featured, row.id)
+      .run()
   } else if (typeof change?.published === 'boolean') {
     await DB.prepare(
       'UPDATE apps SET published=?,featured=CASE WHEN ?=0 THEN 0 ELSE featured END WHERE id=?',
@@ -254,6 +261,8 @@ api.post(
     if (icon instanceof File && icon.size && (icon.size > 524288 || icon.type !== 'image/png'))
       fail(400, '图标请使用 512 KB 以内的 PNG')
     const newKeys: string[] = []
+    const banner = form.get('banner')
+    let bannerKey = form.get('removeBanner') === '1' ? null : (old?.banner ?? null)
     let iconKey = old?.icon ?? null
     const timestamp = now()
     const statements: D1PreparedStatement[] = []
@@ -268,6 +277,24 @@ api.post(
         await PACKAGES.put(iconKey, bytes)
         newKeys.push(iconKey)
       }
+      if (banner instanceof File && banner.size) {
+        if (banner.size > 4 * 1024 * 1024) fail(400, '横幅不能超过 4 MB')
+        const bytes = await banner.arrayBuffer()
+        const header = new Uint8Array(bytes, 0, Math.min(12, bytes.byteLength))
+        const sig = String.fromCharCode(...header)
+        const type =
+          header.slice(0, 8).join() === '137,80,78,71,13,10,26,10'
+            ? 'image/png'
+            : header.slice(0, 3).join() === '255,216,255'
+              ? 'image/jpeg'
+              : sig.startsWith('RIFF') && sig.endsWith('WEBP')
+                ? 'image/webp'
+                : ''
+        if (!type) fail(400, '横幅请使用 PNG、JPG 或 WebP 图片')
+        bannerKey = id + '/banners/' + crypto.randomUUID()
+        await PACKAGES.put(bannerKey, bytes, { httpMetadata: { contentType: type } })
+        newKeys.push(bannerKey)
+      }
       const values = [
         name,
         summary,
@@ -276,16 +303,17 @@ api.post(
         visibility,
         JSON.stringify(allowed),
         iconKey,
+        bannerKey,
         timestamp,
         id,
       ]
       statements.push(
         old
           ? DB.prepare(
-              'UPDATE apps SET name=?,summary=?,category=?,description=?,visibility=?,allowed=?,icon=?,updated=? WHERE id=?',
+              'UPDATE apps SET name=?,summary=?,category=?,description=?,visibility=?,allowed=?,icon=?,banner=?,updated=? WHERE id=?',
             ).bind(...values)
           : DB.prepare(
-              'INSERT INTO apps(name,summary,category,description,visibility,allowed,icon,updated,id,published) VALUES (?,?,?,?,?,?,?,?,?,1)',
+              'INSERT INTO apps(name,summary,category,description,visibility,allowed,icon,banner,updated,id,published) VALUES (?,?,?,?,?,?,?,?,?,?,1)',
             ).bind(...values),
       )
       if (release) {
@@ -320,6 +348,7 @@ api.post(
       throw e
     }
     if (old?.icon && old.icon !== iconKey) c.executionCtx.waitUntil(PACKAGES.delete(old.icon))
+    if (old?.banner && old.banner !== bannerKey) c.executionCtx.waitUntil(PACKAGES.delete(old.banner))
     return c.json({ id }, old ? 200 : 201)
   },
 )

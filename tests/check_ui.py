@@ -173,8 +173,33 @@ with sync_playwright() as pw:
     page.wait_for_function(at_top)
     page.locator('.row').nth(1).get_by_text('设为精选').click()
     page.get_by_text('首页精选').wait_for()
+    page.locator('.row').first.get_by_text('设为精选').click()
+    page.get_by_text('首页精选').nth(1).wait_for()
+    click('发现')
+    page.mouse.move(1,1)
+    assert page.locator('.hero h1').inner_text()=='声屿'
+    page.locator('.hero h1').get_by_text('光屿',exact=True).wait_for(timeout=11000)
+    click('暂停轮播')
+    click('上一款精选')
+    assert page.locator('.hero h1').inner_text()=='声屿'
+    click('下一款精选')
+    assert page.locator('.hero h1').inner_text()=='光屿'
+    click('管理')
+    click('取消精选声屿')
+    page.locator('.row').first.get_by_text('设为精选').wait_for()
     page.locator('.row').nth(2).get_by_text('下架').click()
     page.get_by_text('上架',exact=True).wait_for()
+    click('已下架')
+    page.locator('input[type=search]').fill('轻笺')
+    assert page.locator('article.row').count()==1
+    page.get_by_label('按分类筛选').select_option('工具')
+    page.get_by_label('按访问权限筛选').select_option('owner')
+    page.get_by_text('没有符合筛选条件的应用').wait_for()
+    click('重置筛选')
+    assert page.locator('article.row').count()==8
+    click('精选')
+    assert page.locator('article.row').count()==1
+    click('全部')
     click('添加应用')
     page.set_viewport_size({'width': 900,'height': 610})
     check_backdrop()
@@ -193,6 +218,10 @@ with sync_playwright() as pw:
     page.locator('.edit-scroll').evaluate('e=>e.scrollTop=0')
     page.locator('[name=name]').fill('测试上传')
     page.locator('[name=summary]').fill('仅本人可见')
+    # Pass bytes so Chromium includes the file when Playwright proxies the multipart request.
+    page.get_by_label('选择精选横幅').set_input_files(
+        {'name':'cover.png','mimeType':'image/png','buffer':(project/'src-tauri/icons/icon.png').read_bytes()})
+    page.locator('.banner-preview .custom-banner').wait_for()
     page.locator('[name=package]').set_input_files(
         {'name': 'sample.msi', 'mimeType':'application/octet-stream', 'buffer':bytes(8*1024*1024)+b'fixture'})
     check_backdrop()
@@ -209,6 +238,11 @@ with sync_playwright() as pw:
     print('PASS - paused on network loss, resumed at part 2 and retried')
     click('编辑')
     check_backdrop()
+    assert page.locator('[name=name]').input_value()=='测试上传'
+    page.get_by_role('button',name='更换横幅').wait_for(timeout=4000)
+    page.locator('.banner-preview .custom-banner').wait_for()
+    click('恢复星空')
+    assert not page.locator('.banner-preview .custom-banner').count()
     page.locator('[name=name]').fill('私有应用')
     click('保存更改')
     page.get_by_text('私有应用',exact=True).wait_for()
@@ -273,7 +307,10 @@ with sync_playwright() as pw:
             transformCallback:()=>42,
             invoke:async(cmd,args)=>{
                 if(cmd==='local_apps')return []
-                if(cmd==='installed_apps')return {...window.installs}
+                if(cmd==='installed_apps'){
+                    window.catalogIds=args.apps.map(a=>a.id)
+                    return {...window.installs}
+                }
                 if(cmd==='open_installed'){
                     if(!window.installs[args.id])throw Error('Missing app')
                     window.opened = args.id
@@ -360,6 +397,28 @@ with sync_playwright() as pw:
     page.evaluate("window.installs={}; window.dispatchEvent(new Event('focus'))")
     page.get_by_role('button',name='重新下载',exact=False).first.wait_for()
     assert not page.locator('main button[title^="打开"]').count()
+    click('设置')
+    switch.click()
+    click('关闭')
+    page.evaluate("""() => {
+        window.installs=Object.fromEntries(window.catalogIds.slice(1,5).map((id,i)=>[id,i===1?'0.0.0':'0.1.0']))
+        window.dispatchEvent(new Event('focus'))
+    }""")
+    click('分类')
+    actions = ['install','open','update']
+    colors = set()
+    for kind in actions:
+        button = page.locator('article button[data-action="'+kind+'"]').first
+        button.locator('svg').wait_for()
+        colors.add(button.evaluate('el=>getComputedStyle(el).backgroundColor'))
+    assert len(colors)==3
+    for width in [800,1180,1536]:
+        page.set_viewport_size({'width':width,'height':800})
+        assert page.locator('.grid .app-action').evaluate_all('bs=>bs.every(b=>b.getBoundingClientRect().right<=b.parentElement.getBoundingClientRect().right+1)')
+        page.locator('.grid').screenshot(path=shots/f'actions-{width}.png')
+    page.locator('article:has([data-action="update"]) .lead').first.click()
+    page.locator('.detail [data-action="update"]').wait_for()
+    page.locator('.detail [data-action="open"]').wait_for()
     assert not errors, errors
     browser.close()
     print('Orbit UI smoke test passed')

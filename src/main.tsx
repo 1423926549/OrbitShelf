@@ -5,8 +5,11 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Check,
+  ChevronDown,
   ChevronRight,
   Download,
+  LoaderCircle,
+  LockKeyhole,
   FolderPlus,
   UserRound,
   Settings,
@@ -20,7 +23,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
-import { drawSky } from './sky'
+import { Sky, Featured } from './Featured'
 import {
   categories as groups,
   visibilityLabels,
@@ -87,13 +90,6 @@ function SymbolIcon({ app }: { app: Item }) {
     </span>
   )
 }
-function Sky() {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    drawSky(canvas.current)
-  }, [])
-  return <canvas ref={canvas} aria-hidden="true" />
-}
 function Logo() {
   return (
     <svg width="42" height="42" viewBox="0 0 40 40" aria-hidden="true" fill="none" color="#aecaff">
@@ -135,6 +131,9 @@ function Store() {
   const [selection, setDetail] = useState<Item>()
   const [category, setCategory] = useState('全部')
   const [search, setSearch] = useState('')
+  const [adminStatus, setAdminStatus] = useState('全部')
+  const [adminGroup, setAdminGroup] = useState('')
+  const [adminAccess, setAdminAccess] = useState('')
   const [library, setLibrary] = useState('本机应用')
   const [data, setData] = useState<StoreState>(guest)
   const [editing, setEditing] = useState<Item>()
@@ -164,7 +163,8 @@ function Store() {
   const owner = !!user?.owner
   const detail = catalog.find((a) => a.id === selection?.id)
   const available = catalog.filter((a) => a.published)
-  const feature = available.find((a) => a.featured) ?? available[0]
+  const featured = available.filter((a) => a.featured)
+  const feature = featured[0] ?? available[0]
   const query = search.trim().toLowerCase()
   const canOpen = (a: Item) => Object.hasOwn(installed, a.id)
   const currentVersion = (a: Item) => installed[a.id] || saved[a.id]
@@ -294,10 +294,16 @@ function Store() {
   }, [detail, popup])
   function navigate(t: Tab) {
     setTab(t)
+    resetFilters()
     setCategory('全部')
     setDetail(undefined)
-    setSearch('')
     setLibrary('本机应用')
+  }
+  function resetFilters() {
+    setAdminStatus('全部')
+    setAdminGroup('')
+    setAdminAccess('')
+    setSearch('')
   }
   async function choose() {
     if (!isTauri()) {
@@ -330,9 +336,11 @@ function Store() {
         </div>
         <div className="inline">
           <button
-            className="get"
+            className="get app-action"
+            data-action="open"
             onClick={() => invoke('open_app', { path }).catch((e) => notice(String(e)))}
           >
+            <Play size={14} fill="currentColor" aria-hidden />
             启动
           </button>
           <button
@@ -352,7 +360,9 @@ function Store() {
     const label = opening === a.id ? '打开中…' : '打开'
     return (
       <button
-        className={secondary ? 'link' : large ? 'primary' : 'get'}
+        className={(secondary ? 'link' : large ? 'primary' : 'get') + ' app-action'}
+        data-action={opening === a.id ? 'busy' : 'open'}
+        aria-busy={opening === a.id}
         aria-label={label + a.name}
         title={'打开' + a.name}
         disabled={!!opening || pending === a.id}
@@ -368,7 +378,11 @@ function Store() {
           }
         }}
       >
-        {large && <Play size={16} fill="currentColor" />}
+        {opening === a.id ? (
+          <LoaderCircle size={16} aria-hidden />
+        ) : (
+          <Play size={large ? 16 : 14} fill="currentColor" aria-hidden />
+        )}
         {label}
       </button>
     )
@@ -376,6 +390,8 @@ function Store() {
   function action(a: Item, large = false) {
     const update = visibleUpdates.includes(a)
     if (pending !== a.id && canOpen(a) && !update) return openButton(a, large)
+    const kind = pending === a.id ? 'busy' : !a.canDownload ? 'locked' : update ? 'update' : 'install'
+    const Icon = { busy: LoaderCircle, locked: LockKeyhole, update: RefreshCw, install: Download }[kind]
     const label =
       pending === a.id
         ? progress
@@ -392,7 +408,9 @@ function Store() {
                 : '获取'
     return (
       <button
-        className={large ? 'primary' : 'get'}
+        className={(large ? 'primary' : 'get') + ' app-action'}
+        data-action={kind}
+        aria-busy={kind === 'busy'}
         aria-label={label + a.name}
         title={a.canDownload && autoInstall && !pending ? '下载并安装' + a.name : undefined}
         disabled={!!pending}
@@ -443,7 +461,7 @@ function Store() {
           }
         }}
       >
-        {large && <Download size={17} />}
+        <Icon size={large ? 17 : 15} strokeWidth={2.2} aria-hidden />
         {label}
         {large && label === '获取' ? '应用' : ''}
       </button>
@@ -515,24 +533,12 @@ function Store() {
           </section>
         )}
         {feature && (
-          <section className="hero">
-            <Sky />
-            <div className="copy">
-              <div className="tag">
-                <Sparkles size={16} fill="currentColor" />
-                本周精选
-              </div>
-              <h1>{feature.name}</h1>
-              <p>{feature.summary}</p>
-              <div className="inline">
-                {action(feature, true)}
-                <button className="link" onClick={() => setDetail(feature)}>
-                  查看详情 <ChevronRight size={16} />
-                </button>
-              </div>
-            </div>
-            <div className="catalog-no">ORBIT　 /　{feature.category}</div>
-          </section>
+          <Featured
+            apps={featured.length ? featured : [feature]}
+            blocked={!!popup || !!pending || !!opening}
+            action={action}
+            details={setDetail}
+          />
         )}
         <div className="head">
           <h2>推荐应用</h2>
@@ -541,7 +547,10 @@ function Store() {
         <ScrollOverlay key={category} label="推荐应用和最近更新">
           {grid(
             category === '全部'
-              ? (filtered.length > 1 ? filtered.filter((a) => a !== feature) : filtered).slice(0, 6)
+              ? (filtered.length > Math.max(1, featured.length)
+                  ? filtered.filter((a) => a !== feature && !a.featured)
+                  : filtered
+                ).slice(0, 6)
               : filtered,
           )}
           {!!available.length && (
@@ -642,11 +651,11 @@ function Store() {
       <>
         <button className="back link" onClick={() => setDetail(undefined)}>
           <ArrowLeft size={18} />
-          返回{query ? '搜索结果' : tab}
+          返回{query && tab !== '管理' ? '搜索结果' : tab}
         </button>
         <ScrollOverlay label="应用详情">
           <section className="detail">
-            <Sky />
+            <Sky app={a} />
             <SymbolIcon app={a} />
             <div>
               <h1>{a.name}</h1>
@@ -691,6 +700,18 @@ function Store() {
     )
   }
   function admin() {
+    const shown = catalog.filter(
+      (a) =>
+        (adminStatus === '全部' ||
+          (adminStatus === '精选' ? a.featured : a.published === (adminStatus === '已上架'))) &&
+        (!adminGroup || adminGroup === a.category) &&
+        (!adminAccess || adminAccess === a.visibility) &&
+        (!query ||
+          [a.name, a.summary, a.description, a.id, 'v' + a.version].some((s) =>
+            s.toLowerCase().includes(query),
+          )),
+    )
+    const narrowed = query || adminStatus !== '全部' || adminGroup || adminAccess
     return (
       <>
         <div className="head">
@@ -712,25 +733,83 @@ function Store() {
             </button>
           </div>
         </div>
-        <p>
-          已上架 {available.length} 款 · 共 {catalog.length} 款
-        </p>
-        <ScrollOverlay label="管理应用列表">
-          {catalog.map((a) =>
+        <div className="admin-filters" role="group" aria-label="管理筛选">
+          <div className="filters">
+            {['全部', '已上架', '已下架', '精选'].map((s) => (
+              <button key={s} aria-pressed={adminStatus === s} onClick={() => setAdminStatus(s)}>
+                {s}
+              </button>
+            ))}
+          </div>
+          <label className="select-wrap">
+            <select
+              aria-label="按分类筛选"
+              value={adminGroup}
+              onChange={(e) => setAdminGroup(e.target.value)}
+            >
+              <option value="">全部分类</option>
+              {groups.map((g) => (
+                <option key={g}>{g}</option>
+              ))}
+            </select>
+            <ChevronDown size={14} aria-hidden />
+          </label>
+          <label className="select-wrap">
+            <select
+              aria-label="按访问权限筛选"
+              value={adminAccess}
+              onChange={(e) => setAdminAccess(e.target.value)}
+            >
+              <option value="">全部权限</option>
+              {Object.entries(visibilityLabels).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={14} aria-hidden />
+          </label>
+          <span role="status">
+            {narrowed ? '匹配 ' + shown.length : '已上架 ' + available.length} 款 · 共 {catalog.length}{' '}
+            款
+          </span>
+          {narrowed && (
+            <button className="link blue" onClick={resetFilters}>
+              重置筛选
+            </button>
+          )}
+        </div>
+        <ScrollOverlay
+          key={JSON.stringify([query, adminStatus, adminGroup, adminAccess])}
+          label="管理应用列表"
+        >
+          {!shown.length && (
+            <div className="empty">
+              {catalog.length ? '没有符合筛选条件的应用' : '暂无应用，点击「添加应用」开始上架'}
+            </div>
+          )}
+          {shown.map((a) =>
             card(
               a,
               'v' +
                 a.version +
+                ' · ' +
+                a.category +
                 ' · ' +
                 visibilityLabels[a.visibility] +
                 (a.published ? '' : ' · 已下架'),
               <div className="inline">
                 {a.published &&
                   (a.featured ? (
-                    <span className="badge">
+                    <button
+                      className="badge"
+                      aria-label={'取消精选' + a.name}
+                      title="取消精选"
+                      onClick={() => mutate(api.change(a.id, { featured: false }))}
+                    >
                       <Check size={16} />
                       首页精选
-                    </span>
+                    </button>
                   ) : (
                     <button
                       className="quiet"
@@ -763,6 +842,7 @@ function Store() {
   }
   function page() {
     if (detail) return details(detail)
+    if (tab === '管理' && owner) return admin()
     if (query) {
       const results = available.filter((a) =>
         (a.name + a.summary + a.category + a.description).toLowerCase().includes(query),
@@ -784,7 +864,6 @@ function Store() {
       )
     }
     if (tab === '应用库') return libraryPage()
-    if (tab === '管理' && owner) return admin()
     if (tab === '分类')
       return (
         <>
@@ -819,7 +898,7 @@ function Store() {
             <input
               type="search"
               ref={input}
-              placeholder="搜索应用"
+              placeholder={tab === '管理' ? '搜索名称、版本或 ID' : '搜索应用'}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value)
@@ -845,7 +924,11 @@ function Store() {
           {isTauri() && <WindowControls onError={notice} />}
         </div>
       </header>
-      <main key={detail ? 'detail' : query ? 'search' : tab} id="content" className="wrap">
+      <main
+        key={detail ? 'detail' : query && tab !== '管理' ? 'search' : tab}
+        id="content"
+        className="wrap"
+      >
         {page()}
       </main>
       <footer className="wrap">
@@ -854,7 +937,7 @@ function Store() {
             {catalog.find((a) => a.id === pending)?.name}　{progress}
           </span>
         ) : (
-          <span>Orbit 星轨　·　0.1.0</span>
+          <span>Orbit 星轨　·　0.1.1</span>
         )}
         <button className="link" onClick={refresh}>
           <RefreshCw size={14} />

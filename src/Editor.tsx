@@ -20,6 +20,7 @@ import {
   type Member,
 } from '../shared/store'
 import * as api from './api'
+import { Sky } from './Featured'
 
 const accessIcons = { public: Globe2, members: UserCheck, selected: Users, owner: Lock }
 
@@ -43,6 +44,9 @@ export function Editor({
   useEffect(() => () => transfer.current?.abort(), [])
   const [pkg, setPkg] = useState<File>()
   const [icon, setIcon] = useState<File>()
+  const [banner, setBanner] = useState<File>()
+  const [removeBanner, setRemoveBanner] = useState(false)
+  const bannerInput = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState('')
   const release = !item || !!pkg
   useEffect(() => {
@@ -84,6 +88,8 @@ export function Editor({
           return
         }
         const form = new FormData(e.currentTarget)
+        if (banner) form.set('banner', banner)
+        if (removeBanner) form.set('removeBanner', '1')
         if (item) form.set('id', item.id)
         form.set('visibility', access)
         if (access === 'selected') form.set('allowed', allowed.join(','))
@@ -181,6 +187,62 @@ export function Editor({
             placeholder="选填，可介绍主要功能和使用场景"
           />
         </label>
+        <div className="banner-picker">
+          <div className="banner-preview">
+            <Sky app={item} file={banner} reset={removeBanner} />
+          </div>
+          <div>
+            <strong>精选横幅</strong>
+            <small>PNG、JPG 或 WebP，最大 4 MB。建议 1600 × 450，主体靠右。</small>
+            <input
+              hidden
+              type="file"
+              aria-label="选择精选横幅"
+              ref={bannerInput}
+              accept="image/png,image/jpeg,image/webp"
+              onChange={async (e) => {
+                const file = e.target.files?.[0]
+                if (!file) return
+                if (
+                  !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) ||
+                  file.size > 4194304
+                ) {
+                  e.target.value = ''
+                  setError('请使用 4 MB 以内的 PNG、JPG 或 WebP 横幅')
+                  return
+                }
+                try {
+                  const image = await createImageBitmap(file)
+                  image.close()
+                  if (bannerInput.current?.files?.[0] !== file) return
+                  setError('')
+                  setBanner(file)
+                  setRemoveBanner(false)
+                } catch {
+                  setError('横幅图片无法读取')
+                }
+              }}
+            />
+            <div className="inline">
+              <button className="link blue" type="button" onClick={() => bannerInput.current?.click()}>
+                {banner || (item?.banner && !removeBanner) ? '更换横幅' : '上传横幅'}
+              </button>
+              {(banner || (item?.banner && !removeBanner)) && (
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => {
+                    if (bannerInput.current) bannerInput.current.value = ''
+                    setBanner(undefined)
+                    setRemoveBanner(true)
+                  }}
+                >
+                  恢复星空
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
         <fieldset>
           <legend>访问权限</legend>
           <div className="access-options">

@@ -137,7 +137,7 @@ export async function logout() {
     await persist(null)
   }
 }
-export const change = (id: string, change: { featured: true } | { published: boolean }) =>
+export const change = (id: string, change: { featured: boolean } | { published: boolean }) =>
   request('/admin/apps/' + id, {
     method: 'PATCH',
     body: JSON.stringify(change),

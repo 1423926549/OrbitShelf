@@ -1,4 +1,4 @@
-//! Only GETs from the store origin compiled into this desktop build.
+//! Store requests stay on the compiled origin. Redirects and cookies are disabled.
 use super::wide;
 use std::{
     ffi::c_void,
@@ -61,6 +61,13 @@ impl Client {
                 WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
             )
         };
+        Self::connect(host, port, flags, proxy)
+    }
+    #[cfg(test)]
+    pub(super) fn isolated(port: u16) -> Result<Self, String> {
+        Self::connect("127.0.0.1", port, 0, WINHTTP_ACCESS_TYPE_NO_PROXY)
+    }
+    fn connect(host: &str, port: u16, flags: u32, proxy: u32) -> Result<Self, String> {
         // All WinHTTP calls are synchronous on a dedicated blocking thread. The session
         // outlives the connection, and responses are consumed before dropping the client.
         unsafe {
@@ -104,10 +111,28 @@ impl Client {
             headers.extend(wide(&format!("Range: bytes={offset}-\r\n")));
             headers
         };
+        let (status, response) = self.request("GET", path, &headers, &[])?;
+        match status {
+            200 if offset == 0 => Ok(response),
+            206 if offset > 0 => Ok(response),
+            200 | 416 => Err("商店无法续传，请重新下载".into()),
+            401 | 403 => Err("权限已变更，请重新登录".into()),
+            404 | 409 => Err("应用或版本已变更，请刷新商店".into()),
+            _ => Err(format!("下载请求失败（HTTP {status}）")),
+        }
+    }
+    pub(super) fn request(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[u16],
+        body: &[u8],
+    ) -> Result<(u32, Response), String> {
+        let len = u32::try_from(body.len()).map_err(|_| "请求过大")?;
         unsafe {
             let req = Handle::new(WinHttpOpenRequest(
                 self.connection.0,
-                windows_sys::w!("GET"),
+                wide(method).as_ptr(),
                 wide(path).as_ptr(),
                 null(),
                 null(),
@@ -125,9 +150,13 @@ impl Client {
                 req.0,
                 headers.as_ptr(),
                 (headers.len() - 1) as u32,
-                null(),
-                0,
-                0,
+                if len == 0 {
+                    null()
+                } else {
+                    body.as_ptr().cast()
+                },
+                len,
+                len,
                 0,
             ))?;
             check(WinHttpReceiveResponse(req.0, null_mut()))?;
@@ -141,14 +170,7 @@ impl Client {
                 &mut size,
                 null_mut(),
             ))?;
-            match status {
-                200 if offset == 0 => Ok(Response(req)),
-                206 if offset > 0 => Ok(Response(req)),
-                200 | 416 => Err("商店无法续传，请重新下载".into()),
-                401 | 403 => Err("权限已变更，请重新登录".into()),
-                404 | 409 => Err("应用或版本已变更，请刷新商店".into()),
-                _ => Err(format!("下载请求失败（HTTP {status}）")),
-            }
+            Ok((status, Response(req)))
         }
     }
 }

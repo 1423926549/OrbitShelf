@@ -27,6 +27,7 @@ export type StoreItem = {
   icon: boolean
   published: boolean
   featured: boolean
+  banner: boolean
   favorite: boolean
   created: number
   canDownload: boolean

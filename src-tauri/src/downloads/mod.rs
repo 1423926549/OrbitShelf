@@ -1,5 +1,6 @@
 mod http;
 mod installer;
+pub(crate) mod publish;
 #[cfg(test)]
 mod tests;
 use crate::Library;

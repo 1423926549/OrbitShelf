@@ -12,22 +12,39 @@ export function DownloadSettings({ onChange }: { onChange: (enabled: boolean) =>
   const [checked, setChecked] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [update, setUpdate] = useState<{version:string,url:string}|null>(null)
+  const [update, setUpdate] = useState<{ version: string; url: string } | null>(null)
   const [updateMessage, setUpdateMessage] = useState('')
   async function checkUpdate() {
     setUpdateMessage('正在检查更新…')
     try {
-      const response=await fetch('https://api.github.com/repos/1423926549/OrbitShelf/releases/latest',{headers:{Accept:'application/vnd.github+json'}})
-      if(!response.ok) throw Error('GitHub 暂时无法访问')
-      const release=await response.json()
-      const version=String(release.tag_name||'').replace(/^v/,'')
-      const asset=release.assets?.find((a:{name:string})=>/^Orbit_.*_x64-setup\.exe$/i.test(a.name))
-      if(!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version)||!asset) throw Error('最新 Release 没有可用的 Windows 安装包')
-      const current=currentVersion.split('.').map(Number), next=version.split('.').map(Number)
-      const newer=next.some((n:number,i:number)=>n>(current[i]??0)) && next.findIndex((n:number,i:number)=>n!==(current[i]??0))>=0
-      if(!newer){setUpdate(null);setUpdateMessage('当前已是最新版本 v'+currentVersion)}
-      else {setUpdate({version,url:asset.browser_download_url});setUpdateMessage('发现新版本 v'+version)}
-    } catch(e){setUpdate(null);setUpdateMessage((e as Error).message)}
+      const response = await fetch(
+        'https://api.github.com/repos/1423926549/OrbitShelf/releases/latest',
+        { headers: { Accept: 'application/vnd.github+json' } },
+      )
+      if (!response.ok) throw Error('GitHub 暂时无法访问')
+      const release = await response.json()
+      const version = String(release.tag_name || '').replace(/^v/, '')
+      const asset = release.assets?.find((a: { name: string }) =>
+        /^Orbit_.*_x64-setup\.exe$/i.test(a.name),
+      )
+      if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version) || !asset)
+        throw Error('最新 Release 没有可用的 Windows 安装包')
+      const current = currentVersion.split('.').map(Number),
+        next = version.split('.').map(Number)
+      const newer =
+        next.some((n: number, i: number) => n > (current[i] ?? 0)) &&
+        next.findIndex((n: number, i: number) => n !== (current[i] ?? 0)) >= 0
+      if (!newer) {
+        setUpdate(null)
+        setUpdateMessage('当前已是最新版本 v' + currentVersion)
+      } else {
+        setUpdate({ version, url: asset.browser_download_url })
+        setUpdateMessage('发现新版本 v' + version)
+      }
+    } catch (e) {
+      setUpdate(null)
+      setUpdateMessage((e as Error).message)
+    }
   }
   async function run(command: string, args?: Record<string, boolean>) {
     setError('')
@@ -61,10 +78,23 @@ export function DownloadSettings({ onChange }: { onChange: (enabled: boolean) =>
       </h2>
       <h3>下载与安装</h3>
       <div className="orbit-update">
-        <div className="folder-title"><strong>Orbit 星轨自身</strong><button className="link" onClick={checkUpdate} disabled={busy}><RefreshCw size={14}/> 检查更新</button></div>
+        <div className="folder-title">
+          <strong>Orbit 星轨自身</strong>
+          <button className="link" onClick={checkUpdate} disabled={busy}>
+            <RefreshCw size={14} /> 检查更新
+          </button>
+        </div>
         <small>当前版本 v{currentVersion}。下载新版安装程序后关闭星轨并运行即可完成更新。</small>
         {updateMessage && <div role="status">{updateMessage}</div>}
-        {update && <button className="primary" onClick={()=>window.open(update.url,'_blank','noopener,noreferrer')}><Download size={15}/>下载新版 v{update.version}</button>}
+        {update && (
+          <button
+            className="primary"
+            onClick={() => window.open(update.url, '_blank', 'noopener,noreferrer')}
+          >
+            <Download size={15} />
+            下载新版 v{update.version}
+          </button>
+        )}
       </div>
       {!isTauri() ? (
         <p>网页版由浏览器管理下载。请在星轨桌面版中设置下载目录和自动安装。</p>

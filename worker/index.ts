@@ -173,6 +173,7 @@ api.patch('/admin/apps/:id', async (c) => {
     row = await lookup(c, c.req.param('id'))
   const change = await c.req.json().catch(() => null)
   if (typeof change?.featured === 'boolean' && row.published) {
+    if (change.featured && !row.banner) fail(400, '请先上传精选横幅')
     await DB.prepare('UPDATE apps SET featured=? WHERE id=? AND published=1')
       .bind(+change.featured, row.id)
       .run()

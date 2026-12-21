@@ -1608,8 +1608,51 @@ dialog:has(.preferences) {
   margin: 16px 0 12px;
   padding-top: 16px;
 }
-.orbit-update{display:grid;gap:8px;padding:14px 16px;border:1px solid #31466d;border-radius:14px;background:#152342}
-.orbit-update [role='status']{color:var(--bright);font-size:13px}
+.orbit-update {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid #31466d;
+  border-radius: 14px;
+  background: #152342;
+}
+.orbit-update [role='status'] {
+  color: var(--bright);
+  font-size: 13px;
+}
+.disabled-action {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+.preferences {
+  padding: 28px;
+}
+.preferences > .orbit-update,
+.preferences > .setting-folder,
+.preferences > .install-option {
+  background: linear-gradient(145deg, #172746, #121d34);
+  border: 1px solid #2c4168;
+  border-radius: 16px;
+  padding: 16px;
+}
+.preferences > .setting-folder {
+  margin-top: 12px;
+}
+.preferences > .setting-folder + .setting-folder {
+  margin-top: 12px;
+}
+.preferences > .install-option {
+  margin-top: 12px;
+}
+.preferences .folder-path {
+  background: #1b2c4c;
+  border: 1px solid #253b61;
+  border-radius: 12px;
+  padding: 11px 13px;
+}
+.preferences .folder-title {
+  margin-bottom: 9px;
+}
 .install-option p {
   margin: 9px 0 0;
   color: var(--dim);

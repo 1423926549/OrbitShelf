@@ -188,6 +188,7 @@ try {
       form.set(k, v)
     form.set('package', new Blob([bytes]), 'test.exe')
     form.set('icon', new Blob([png], { type: 'image/png' }), 'test.png')
+    form.set('banner', new Blob([png], { type: 'image/png' }), 'banner.png')
     const encoded = new globalThis.Response(form)
     return req('/admin/apps', owner, 'POST', await encoded.arrayBuffer(), {
       'Content-Type': encoded.headers.get('Content-Type'),

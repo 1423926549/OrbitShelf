@@ -163,7 +163,7 @@ function Store() {
   const owner = !!user?.owner
   const detail = catalog.find((a) => a.id === selection?.id)
   const available = catalog.filter((a) => a.published)
-  const featured = available.filter((a) => a.featured)
+  const featured = available.filter((a) => a.featured && a.banner)
   const feature = featured[0] ?? available[0]
   const query = search.trim().toLowerCase()
   const canOpen = (a: Item) => Object.hasOwn(installed, a.id)
@@ -810,13 +810,17 @@ function Store() {
                       <Check size={16} />
                       首页精选
                     </button>
-                  ) : (
+                  ) : a.banner ? (
                     <button
                       className="quiet"
                       onClick={() => mutate(api.change(a.id, { featured: true }))}
                     >
                       设为精选
                     </button>
+                  ) : (
+                    <span className="quiet disabled-action" title="请先编辑并上传精选横幅">
+                      先上传横幅
+                    </span>
                   ))}
                 <button
                   className="quiet"

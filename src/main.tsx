@@ -24,6 +24,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react'
 import { Sky, Featured } from './Featured'
@@ -39,10 +40,24 @@ import { Editor } from './Editor'
 import { ScrollOverlay } from './ScrollOverlay'
 import { WindowControls } from './WindowControls'
 import { DownloadSettings } from './Settings'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { useAlerts } from './useAlerts'
+import { Alerts } from './Alerts'
 import './styles.css'
+import './alerts.css'
 
+type UninstallPlan = { name: string; path: string; version: string; direct: boolean }
 type Tab = '发现' | '分类' | '应用库' | '管理'
-type Popup = 'developers' | 'account' | 'settings' | 'edit' | 'confirm' | 'members' | 'password' | null
+type Popup =
+  | 'uninstall'
+  | 'developers'
+  | 'account'
+  | 'settings'
+  | 'edit'
+  | 'confirm'
+  | 'members'
+  | 'password'
+  | null
 const categories = ['全部', ...groups]
 const guest: StoreState = { user: null, apps: [], loginReady: false }
 const savedKey = 'orbit:downloads:' + api.origin
@@ -125,13 +140,20 @@ function Store() {
   const [saved, setSaved] = useState(() => downloads(savedKey))
   const [installed, setInstalled] = useState<Record<string, string>>({})
   const scanId = useRef(0)
+  const [removal, setRemoval] = useState<{ app: Item; plan: UninstallPlan }>()
+  const [watchRemoval, setWatchRemoval] = useState<Item>()
   const [opening, setOpening] = useState('')
   const [progress, setProgress] = useState('')
   const [autoInstall, setAutoInstall] = useState(isTauri)
+  const [preferencesReady, setPreferencesReady] = useState(false)
+  const [backgroundSettings, setBackgroundSettings] = useState(false)
   useEffect(() => {
     if (isTauri())
       invoke<{ autoInstall: boolean }>('download_settings')
-        .then((p) => setAutoInstall(p.autoInstall))
+        .then((p) => {
+          setAutoInstall(p.autoInstall)
+          setPreferencesReady(true)
+        })
         .catch(() => notice('无法读取下载设置'))
   }, [])
   const sequence = useRef(0)
@@ -143,6 +165,8 @@ function Store() {
   const input = useRef<HTMLInputElement>(null)
   const timeout = useRef<number>(0)
   const { user, apps: catalog } = data
+  const latestCatalog = useRef(catalog)
+  latestCatalog.current = catalog
   const owner = !!user?.owner
   const detail = catalog.find((a) => a.id === selection?.id)
   const available = catalog.filter((a) => a.published)
@@ -150,10 +174,13 @@ function Store() {
   const feature = featured[0] ?? available[0]
   const query = search.trim().toLowerCase()
   const canOpen = (a: Item) => Object.hasOwn(installed, a.id)
-  const currentVersion = (a: Item) => installed[a.id] || saved[a.id]
+  const currentVersion = (a: Item) => (canOpen(a) ? installed[a.id] : saved[a.id])
   const visibleUpdates = available.filter(
     (a) =>
-      a.canDownload && newer(currentVersion(a), a.version) && (autoInstall || a.version !== saved[a.id]),
+      canOpen(a) &&
+      a.canDownload &&
+      newer(installed[a.id], a.version) &&
+      (autoInstall || a.version !== saved[a.id]),
   )
   const localName = (path: string) => path.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '')
   const tabs: Tab[] = owner ? ['发现', '分类', '应用库', '管理'] : ['发现', '分类', '应用库']
@@ -184,6 +211,31 @@ function Store() {
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [catalog])
+  // NSIS can hand off to a temporary copy and exit before its wizard finishes.
+  // Keep the installation until a successful scan actually stops finding it.
+  useEffect(() => {
+    if (!watchRemoval) return
+    const { id, name } = watchRemoval
+    if (!available.some((a) => a.id === id)) {
+      setWatchRemoval(undefined)
+      return
+    }
+    if (!Object.hasOwn(installed, id)) {
+      setWatchRemoval(undefined)
+      const next = downloads(savedKey)
+      delete next[id]
+      setSaved(next)
+      localStorage.setItem(savedKey, JSON.stringify(next))
+      notice(name + ' 已卸载')
+    }
+  }, [installed, watchRemoval, catalog])
+  useEffect(() => {
+    if (!watchRemoval) return
+    const timers = [1200, 3500, 8000, 16000, 32000, 60000].map((ms) =>
+      window.setTimeout(() => void detectInstalled(latestCatalog.current), ms),
+    )
+    return () => timers.forEach((t) => window.clearTimeout(t))
+  }, [watchRemoval])
   async function refresh(reloadImages = false) {
     const seq = ++sequence.current
     try {
@@ -208,6 +260,7 @@ function Store() {
   function resetAccount() {
     ++sequence.current
     syncImages([])
+    setConnection('pending')
     setData(guest)
     setPopup(null)
     navigate('发现')
@@ -220,9 +273,11 @@ function Store() {
       notice('会话已失效，请重新登录')
     }
     window.addEventListener('orbit-logout', expired)
-    const timer = window.setInterval(() => {
-      if (!document.hidden) refresh()
-    }, 120000)
+    const timer = isTauri()
+      ? undefined
+      : window.setInterval(() => {
+          if (!document.hidden) refresh()
+        }, 120000)
     return () => {
       window.removeEventListener('orbit-logout', expired)
       window.clearInterval(timer)
@@ -299,7 +354,8 @@ function Store() {
     setBusy(true)
     try {
       const paths = await invoke<string[]>('choose_apps')
-      if (paths.length > local.length) notice('已添加 ' + (paths.length - local.length) + ' 个本机应用')
+      if (paths.length > local.length)
+        notice('已添加 ' + (paths.length - local.length) + ' 个本机应用')
       setLocal(paths)
     } catch (e) {
       notice(String(e))
@@ -372,11 +428,130 @@ function Store() {
       </button>
     )
   }
+  function uninstallButton(app: Item) {
+    if (!canOpen(app)) return null
+    return (
+      <button
+        className="remove-app"
+        aria-label={'卸载' + app.name}
+        disabled={busy || !!pending || !!opening}
+        onClick={async () => {
+          setBusy(true)
+          try {
+            const plan = await invoke<UninstallPlan>('uninstall_plan', { id: app.id })
+            setRemoval({ app, plan })
+            setPopup('uninstall')
+          } catch (e) {
+            notice(String(e))
+            void detectInstalled(catalog)
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        <Trash2 size={15} />
+        卸载
+      </button>
+    )
+  }
+  async function uninstall() {
+    if (!removal || pending) return
+    const { app, plan } = removal
+    setPopup(null)
+    setPending(app.id)
+    setProgress('卸载中…')
+    try {
+      const status = await invoke<string>('uninstall_app', { id: app.id, confirmed: plan })
+      if (status === 'cancelled') notice('已取消卸载')
+      else {
+        setWatchRemoval(app)
+        notice(
+          status === 'settings'
+            ? '请在 Windows 中找到「' + (plan.name || app.name) + '」并选择卸载'
+            : status === 'restart'
+              ? '请重启电脑完成卸载'
+              : '请在卸载向导中完成操作',
+        )
+      }
+    } catch (e) {
+      notice(String(e))
+    } finally {
+      await detectInstalled(latestCatalog.current)
+      setPending('')
+    }
+  }
+  async function installApp(a: Item): Promise<string> {
+    if (watchRemoval?.id === a.id) setWatchRemoval(undefined)
+    setPending(a.id)
+    setProgress('下载中…')
+    try {
+      const { status } = await api.download(a, ({ phase, percent }) => {
+        setProgress(
+          phase === 'installing'
+            ? '安装中…'
+            : phase === 'verifying'
+              ? '校验中…'
+              : phase === 'retrying'
+                ? '重连中…'
+                : percent + '%',
+        )
+      })
+      const next = { ...downloads(savedKey), [a.id]: a.version }
+      setSaved(next)
+      localStorage.setItem(savedKey, JSON.stringify(next))
+      if (status !== 'saved') {
+        const detected = await detectInstalled(catalog)
+        if (status === 'installed' && !Object.hasOwn(detected, a.id)) {
+          return '安装完成，未识别启动程序。可在应用库添加本机应用'
+        }
+      }
+      return (
+        a.name +
+        {
+          installed: ' 已安装',
+          restart: ' 已安装，重启电脑后生效',
+          wizard: ' 的安装程序已启动，请按向导提示操作',
+          saved: isTauri() ? ' 已保存到下载目录' : ' 已校验，请在浏览器下载中查看',
+        }[status]
+      )
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      return message
+    } finally {
+      setPending('')
+    }
+  }
+  const alerts = useAlerts({
+    account: user?.id,
+    catalog,
+    updates: visibleUpdates,
+    versions: installed,
+    pending,
+    progress,
+    autoInstall,
+    ready: connection === 'ready' && preferencesReady,
+    offline: connection === 'offline',
+    refresh,
+    install: installApp,
+    notice,
+    settings: () => {
+      setBackgroundSettings(true)
+      setPopup('settings')
+    },
+    detail: (app) => {
+      setPopup(null)
+      navigate('发现')
+      setDetail(app)
+    },
+  })
   function action(a: Item, large = false) {
     const update = visibleUpdates.includes(a)
     if (pending !== a.id && canOpen(a) && !update) return openButton(a, large)
-    const kind = pending === a.id ? 'busy' : !a.canDownload ? 'locked' : update ? 'update' : 'install'
-    const Icon = { busy: LoaderCircle, locked: LockKeyhole, update: RefreshCw, install: Download }[kind]
+    const kind =
+      pending === a.id ? 'busy' : !a.canDownload ? 'locked' : update ? 'update' : 'install'
+    const Icon = { busy: LoaderCircle, locked: LockKeyhole, update: RefreshCw, install: Download }[
+      kind
+    ]
     const label =
       pending === a.id
         ? progress
@@ -404,46 +579,9 @@ function Store() {
             setPopup('account')
             return
           }
-          setPending(a.id)
-          setProgress('下载中…')
-          try {
-            const { status } = await api.download(a, ({ phase, percent }) => {
-              setProgress(
-                phase === 'installing'
-                  ? '安装中…'
-                  : phase === 'verifying'
-                    ? '校验中…'
-                    : phase === 'retrying'
-                      ? '重连中…'
-                      : percent + '%',
-              )
-            })
-            const next = { ...saved, [a.id]: a.version }
-            setSaved(next)
-            localStorage.setItem(savedKey, JSON.stringify(next))
-            if (status !== 'saved') {
-              const detected = await detectInstalled(catalog)
-              if (status === 'installed' && !Object.hasOwn(detected, a.id)) {
-                notice('安装完成，未识别启动程序。可在应用库添加本机应用')
-                return
-              }
-            }
-            notice(
-              a.name +
-                {
-                  installed: ' 已安装',
-                  restart: ' 已安装，重启电脑后生效',
-                  wizard: ' 的安装程序已启动，请按向导提示操作',
-                  saved: isTauri() ? ' 已保存到下载目录' : ' 已校验，请在浏览器下载中查看',
-                }[status],
-            )
-          } catch (e) {
-            const message = e instanceof Error ? e.message : String(e)
-            if (message.startsWith('下载目录不可用：')) setPopup('settings')
-            else notice(message)
-          } finally {
-            setPending('')
-          }
+          const message = await installApp(a)
+          if (message.startsWith('下载目录不可用：')) setPopup('settings')
+          else notice(message)
         }}
       >
         <Icon size={large ? 17 : 15} strokeWidth={2.2} aria-hidden />
@@ -615,6 +753,12 @@ function Store() {
                   ? (canOpen(a) ? '已安装' : '已下载') +
                     (currentVersion(a) ? ' · v' + currentVersion(a) : '')
                   : 'v' + a.version,
+              canOpen(a) && library !== '我的收藏' ? (
+                <div className="inline library-actions">
+                  {action(a)}
+                  {uninstallButton(a)}
+                </div>
+              ) : undefined,
             ),
           )}
           {!shown.length && (
@@ -622,7 +766,7 @@ function Store() {
               {library === '我的收藏' && !user
                 ? '请先登录星轨同步收藏'
                 : library === '可更新'
-                  ? '已下载安装包暂无更新'
+                  ? '已安装应用暂无更新'
                   : '暂无记录'}
             </div>
           )}
@@ -658,6 +802,7 @@ function Store() {
                   <Heart size={18} fill={favorite ? 'currentColor' : 'none'} />
                   {favorite ? '已收藏' : '收藏'}
                 </button>
+                {uninstallButton(a)}
               </div>
             </div>
           </section>
@@ -759,8 +904,8 @@ function Store() {
             <ChevronDown size={14} aria-hidden />
           </label>
           <span role="status">
-            {narrowed ? '匹配 ' + shown.length : '已上架 ' + available.length} 款 · 共 {catalog.length}{' '}
-            款
+            {narrowed ? '匹配 ' + shown.length : '已上架 ' + available.length} 款 · 共{' '}
+            {catalog.length} 款
           </span>
           {narrowed && (
             <button className="link blue" onClick={resetFilters}>
@@ -851,7 +996,8 @@ function Store() {
           </div>
           <ScrollOverlay key={query} label="搜索结果列表">
             {files.map(localRow)}
-            {(results.length > 0 || !files.length) && grid(results, '没有匹配的应用，试试其他关键词')}
+            {(results.length > 0 || !files.length) &&
+              grid(results, '没有匹配的应用，试试其他关键词')}
           </ScrollOverlay>
         </>
       )
@@ -881,7 +1027,11 @@ function Store() {
           </button>
           <nav>
             {tabs.map((t) => (
-              <button aria-current={tab === t ? 'page' : undefined} key={t} onClick={() => navigate(t)}>
+              <button
+                aria-current={tab === t ? 'page' : undefined}
+                key={t}
+                onClick={() => navigate(t)}
+              >
                 {t}
               </button>
             ))}
@@ -910,7 +1060,14 @@ function Store() {
             >
               <UserRound size={19} />
             </button>
-            <button aria-label="设置" title="设置" onClick={() => setPopup('settings')}>
+            <button
+              aria-label="设置"
+              title="设置"
+              onClick={() => {
+                setBackgroundSettings(false)
+                setPopup('settings')
+              }}
+            >
               <Settings size={19} />
             </button>
           </div>
@@ -930,7 +1087,7 @@ function Store() {
             {catalog.find((a) => a.id === pending)?.name}　{progress}
           </span>
         ) : (
-          <span>Orbit 星轨　·　0.1.3</span>
+          <span>Orbit 星轨　·　0.1.4</span>
         )}
         <button className="link" onClick={() => refresh(true)}>
           <RefreshCw size={14} />
@@ -950,8 +1107,39 @@ function Store() {
       )}
       {popup && (
         <Modal onClose={() => setPopup(null)}>
-          {popup === 'settings' ? (
-            <DownloadSettings onChange={setAutoInstall} />
+          {popup === 'uninstall' && removal ? (
+            <section className="uninstall-dialog">
+              <SymbolIcon app={removal.app} />
+              <h2 id="dialog-title">卸载「{removal.app.name}」？</h2>
+              <div className="uninstall-target">
+                <strong>
+                  {removal.plan.name || removal.app.name}{' '}
+                  {removal.plan.version && ' · v' + removal.plan.version}
+                </strong>
+                <small>{removal.plan.path}</small>
+              </div>
+              <p>
+                {removal.plan.direct
+                  ? '将启动此应用的卸载向导。应用数据是否保留取决于卸载程序。'
+                  : removal.app.id === 'orbit-shelf'
+                    ? '请先从托盘退出星轨，再在 Windows「已安装的应用」中卸载。'
+                    : '未找到可直接使用的卸载程序。可在 Windows「已安装的应用」中查找并卸载。'}
+              </p>
+              <div className="inline">
+                <button className="quiet" onClick={() => setPopup(null)}>
+                  取消
+                </button>
+                <button className="primary" disabled={!!pending} onClick={uninstall}>
+                  {removal.plan.direct ? '确认卸载' : '打开 Windows 设置'}
+                </button>
+              </div>
+            </section>
+          ) : popup === 'settings' ? (
+            <DownloadSettings
+              onChange={setAutoInstall}
+              alerts={alerts}
+              focusBackground={backgroundSettings}
+            />
           ) : popup === 'account' ? (
             user ? (
               <>
@@ -1023,4 +1211,8 @@ function Store() {
     </>
   )
 }
-createRoot(document.getElementById('root')!).render(<Store />)
+const notificationWindow = isTauri() && getCurrentWindow().label === 'alerts'
+if (notificationWindow) document.body.classList.add('alert-window')
+createRoot(document.getElementById('root')!).render(
+  notificationWindow ? <Alerts logo={<Logo />} /> : <Store />,
+)

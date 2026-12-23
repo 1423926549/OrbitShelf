@@ -1,6 +1,11 @@
-//! Resolve launchers from Windows application registrations. Never treat the
+//! Resolve launchers from verified local records, falling back to Windows registrations. Never treat the
 //! downloaded package, an uninstall command, or a webview-supplied path as a launcher.
+mod database;
+pub mod uninstall;
+pub(crate) use database::Target;
+use database::{Database, Record};
 use serde::Deserialize;
+use std::sync::Arc;
 use std::{
     collections::HashMap,
     path::{Component, Path, PathBuf, Prefix},
@@ -14,8 +19,35 @@ pub struct App {
     name: String,
 }
 
-#[derive(Default)]
-pub struct Launchers(Mutex<HashMap<String, (App, PathBuf)>>);
+#[derive(Clone)]
+pub struct Launchers {
+    file: PathBuf,
+    paths: Arc<Mutex<HashMap<String, Record>>>,
+}
+
+impl Launchers {
+    pub fn new(dir: &Path) -> Self {
+        Self {
+            file: dir.join("installations.sqlite3"),
+            paths: Default::default(),
+        }
+    }
+    pub(crate) fn installed(&self, id: &str, name: &str, version: &str, target: Option<Target>) {
+        let Ok(mut paths) = self.paths.lock() else {
+            return;
+        };
+        paths.remove(id);
+        let app = App {
+            id: id.into(),
+            name: name.into(),
+        };
+        if let Err(e) = Database::open(&self.file)
+            .and_then(|db| database::after_install(&db, &app, version, target, &entries()))
+        {
+            eprintln!("安装记录保存失败: {e}");
+        }
+    }
+}
 
 #[derive(Default)]
 struct Entry {
@@ -24,6 +56,9 @@ struct Entry {
     version: String,
     folder: PathBuf,
     icon: PathBuf,
+    uninstall: String,
+    msi: bool,
+    no_remove: bool,
 }
 
 fn normalize(value: &str) -> String {
@@ -72,6 +107,9 @@ fn entries() -> Vec<Entry> {
                 version: get("DisplayVersion"),
                 folder,
                 icon,
+                uninstall: get("UninstallString"),
+                msi: app.get_value::<u32, _>("WindowsInstaller").ok() == Some(1),
+                no_remove: app.get_value::<u32, _>("NoRemove").ok() == Some(1),
             });
         }
     }
@@ -199,39 +237,37 @@ pub async fn installed_apps(
     apps: Vec<App>,
     state: tauri::State<'_, Launchers>,
 ) -> Result<HashMap<String, String>, String> {
-    let (versions, paths) = tauri::async_runtime::spawn_blocking(move || {
-        let list = entries();
-        let mut paths = HashMap::new();
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut paths = state.paths.lock().map_err(|_| "无法更新应用列表")?;
+        let db = Database::open(&state.file)
+            .map_err(|e| eprintln!("安装数据库暂不可用: {e}"))
+            .ok();
+        let mut list = None;
         let mut versions = HashMap::new();
+        paths.clear();
         for app in apps {
-            if let Some((path, version)) = resolve(&app, &list) {
-                versions.insert(app.id.clone(), version);
-                paths.insert(app.id.clone(), (app, path));
+            if let Some(record) = database::find(db.as_ref(), &app, || {
+                resolve(&app, list.get_or_insert_with(entries))
+            }) {
+                versions.insert(app.id.clone(), record.version.clone());
+                paths.insert(app.id, record);
             }
         }
-        (versions, paths)
+        Ok(versions)
     })
     .await
-    .map_err(|e| e.to_string())?;
-    *state.0.lock().map_err(|_| "无法更新应用列表")? = paths;
-    Ok(versions)
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn open_installed(id: String, state: tauri::State<'_, Launchers>) -> Result<(), String> {
-    let missing = "未找到已安装的程序，请刷新应用列表";
-    let (app, path) = state
-        .0
-        .lock()
-        .map_err(|_| missing)?
-        .get(&id)
-        .cloned()
-        .ok_or(missing)?;
+    let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if !resolve(&app, &entries()).is_some_and(|(current, _)| current == path) {
-            return Err(missing.to_string());
-        }
-        crate::launch(&path)
+        let missing = "未找到已安装的程序，请刷新应用列表";
+        let paths = state.paths.lock().map_err(|_| missing)?;
+        let record = paths.get(&id).filter(|r| r.current()).ok_or(missing)?;
+        crate::launch(&record.path)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -259,7 +295,16 @@ mod tests {
             id,
             name: std::env::var("ORBIT_TEST_APP_NAME").unwrap(),
         };
-        let (path, version) = resolve(&app, &entries()).expect("Windows launcher not found");
+        let dir =
+            tempfile::tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap();
+        let file = dir.path().join("installations.sqlite3");
+        let db = Database::open(&file).unwrap();
+        database::find(Some(&db), &app, || resolve(&app, &entries()))
+            .expect("Windows launcher not found");
+        drop(db);
+        let db = Database::open(&file).unwrap();
+        let Record { path, version, .. } =
+            database::find(Some(&db), &app, || panic!("registry not required")).unwrap();
         assert_eq!(
             path,
             PathBuf::from(std::env::var_os("ORBIT_TEST_APP_EXE").unwrap())

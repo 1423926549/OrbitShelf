@@ -1,0 +1,6 @@
+{
+  "identifier": "orbit-alerts",
+  "description": "Listen for local tray and notification actions",
+  "windows": ["main", "alerts"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

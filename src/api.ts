@@ -1,3 +1,4 @@
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { sha256 } from '@noble/hashes/sha2'
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import {
@@ -17,6 +18,8 @@ if (!/^https:\/\/[a-z0-9.-]+\.workers\.dev$/.test(origin) && origin !== 'http://
   throw new Error('无效的 Orbit API 地址')
 const storage = 'orbit:session:' + origin
 let token: string | null = null
+// A secondary window must never invalidate a newer login in the main window.
+const imageWindow = isTauri() && getCurrentWindow().label === 'alerts'
 let initialized: Promise<void> | undefined
 export function init() {
   return (initialized ??= (async () => {
@@ -41,9 +44,9 @@ class RequestError extends Error {
 }
 
 export async function request(path: string, params: RequestInit = {}) {
-  await init()
+  if (!imageWindow) await init()
   const headers = new Headers(params.headers)
-  const sent = token
+  const sent = imageWindow ? await invoke<string | null>('read_session', { origin }) : token
   if (sent) headers.set('Authorization', 'Bearer ' + sent)
   const response = await fetch(origin + '/api' + path, {
     ...params,
@@ -60,7 +63,7 @@ export async function request(path: string, params: RequestInit = {}) {
     throw new RequestError('商店暂时无法连接，请检查后端服务', 0)
   })
   if (!response.ok) {
-    if (response.status === 401 && sent && token === sent) {
+    if (!imageWindow && response.status === 401 && sent && token === sent) {
       await persist(null)
       window.dispatchEvent(new Event('orbit-logout'))
     }

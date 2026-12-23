@@ -19,7 +19,7 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 #[derive(Default)]
-pub struct Transfers(Mutex<()>);
+pub struct Transfers(pub(crate) Mutex<()>);
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -205,6 +205,7 @@ struct Catalog {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Release {
+    name: String,
     id: String,
     version: String,
     extension: String,
@@ -389,7 +390,7 @@ pub async fn fetch_package(
 ) -> Result<Outcome, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Transfers>();
-        let _guard = state.0.try_lock().map_err(|_| "已有下载或安装正在进行")?;
+        let _guard = state.0.try_lock().map_err(|_| "已有应用任务正在进行")?;
         let settings = download_settings(app.clone())?;
         let client = http::Client::new(&origin)?;
         let catalog: Catalog = serde_json::from_reader(
@@ -420,7 +421,22 @@ pub async fn fetch_package(
                 phase: "installing",
                 percent: 100,
             });
-            installer::install(&path, kind, settings.install_directory.as_deref(), release)?
+            let root = settings.install_directory.as_deref();
+            let target = if kind == installer::Kind::Nsis {
+                root.and_then(|dir| crate::installed::Target::before(dir, &id))
+            } else {
+                None
+            };
+            let status = installer::install(&path, kind, root, release)?;
+            if status == "installed" {
+                app.state::<crate::installed::Launchers>().installed(
+                    &id,
+                    &release.name,
+                    &version,
+                    target,
+                );
+            }
+            status
         } else {
             "saved"
         };

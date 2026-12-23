@@ -7,6 +7,7 @@ fn scratch() -> tempfile::TempDir {
 fn sample() -> Release {
     Release {
         id: "test".into(),
+        name: "Test".into(),
         version: "1.0.0".into(),
         extension: "exe".into(),
         bytes: 3,

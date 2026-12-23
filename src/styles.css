@@ -1716,3 +1716,47 @@ dialog:has(.preferences) {
 .developers input[type=checkbox] {accent-color:#7eaaff;width:18px;height:18px;flex:none;cursor:pointer}
 .developers .quiet {justify-self:start}
 .developers [role=alert]{color:#ffbcbf}
+
+.library-actions {
+  flex: none;
+  gap: 15px;
+}
+.remove-app {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 10px;
+  border-radius: 18px;
+  color: #efafba;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.remove-app:hover {
+  background: #ff859117;
+  color: #ffbac4;
+}
+.uninstall-dialog h2, .uninstall-target {
+  overflow-wrap: anywhere;
+}
+.uninstall-target {
+  display: grid;
+  gap: 4px;
+  padding: 13px 16px;
+  background: #1b2b49;
+  border-radius: 12px;
+  margin: 16px 0;
+}
+.uninstall-target small {
+  color: var(--dim);
+}
+.uninstall-dialog .inline {
+  justify-content: flex-end;
+}
+.uninstall-dialog .primary {
+  color: #411421;
+  background: #ffafbb;
+}
+.detail .inline:has(.remove-app) {
+  flex-wrap: wrap;
+}

@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod account;
+mod background;
 mod downloads;
 mod installed;
+mod scheduler;
 
 use std::{
     fs,
@@ -161,6 +163,12 @@ fn fit_startup_window(window: &tauri::WebviewWindow) -> tauri::Result<()> {
 fn main() {
     let mut args = std::env::args_os().skip(1);
     if let Some(cmd) = args.next().and_then(|s| s.into_string().ok()) {
+        if cmd == "--remove-check-task" {
+            if scheduler::configure(false).is_err() {
+                std::process::exit(1);
+            }
+            return;
+        }
         if cmd.starts_with("--orbit-") {
             let result = downloads::publish::run(&cmd, args.collect());
             match result {
@@ -174,21 +182,45 @@ fn main() {
         }
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if args.iter().any(|s| s == scheduler::CHECK) {
+                return;
+            }
+            if args.iter().any(|s| s == "--background") {
+                background::promote(app);
+            } else {
+                background::open(app);
+            }
+        }))
+        .on_window_event(background::window_event)
         .setup(|app| {
             let dir = profile(app.handle())?;
+            let once = std::env::args_os().any(|s| s == scheduler::CHECK);
+            if !background::setup(app.handle(), dir.clone(), once)? {
+                app.handle().exit(0);
+                return Ok(());
+            }
             app.manage(Library(Mutex::new(()), dir.clone()));
             app.manage(downloads::Transfers::default());
-            app.manage(installed::Launchers::default());
+            app.manage(installed::Launchers::new(&dir));
             let window =
                 tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                     .visible(false)
                     .data_directory(dir)
                     .build()?;
             fit_startup_window(&window)?;
-            window.show()?;
+            if !once && !std::env::args_os().any(|s| s == "--background") {
+                window.show()?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            background::background_settings,
+            background::check_idle,
+            background::set_alert,
+            background::read_alert,
+            background::present_alert,
+            background::alert_action,
             account::read_session,
             account::write_session,
             downloads::download_settings,
@@ -200,6 +232,8 @@ fn main() {
             downloads::open_directory,
             installed::installed_apps,
             installed::open_installed,
+            installed::uninstall::uninstall_plan,
+            installed::uninstall::uninstall_app,
             local_apps,
             choose_apps,
             forget_app,

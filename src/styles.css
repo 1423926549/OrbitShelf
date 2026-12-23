@@ -1709,3 +1709,10 @@ dialog:has(.preferences) {
     flex-wrap: wrap;
   }
 }
+.developers .dev-list {max-height:36vh;overflow:auto;scrollbar-width:thin}
+.developers .dev-row {display:flex;width:100%;align-items:center;gap:12px;color:#a9beda;padding:13px 10px;border-bottom:1px solid #283857;cursor:pointer;font-size:14px}
+.developers .dev-row:hover {background:#213154;border-radius:10px}
+.developers strong {margin-right:auto;color:#f4f7ff;overflow-wrap:anywhere;text-align:left}
+.developers input[type=checkbox] {accent-color:#7eaaff;width:18px;height:18px;flex:none;cursor:pointer}
+.developers .quiet {justify-self:start}
+.developers [role=alert]{color:#ffbcbf}

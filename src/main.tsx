@@ -1,3 +1,4 @@
+import { Developers } from './Developers'
 import { useAppImage, syncImages } from './images'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -15,6 +16,7 @@ import {
   UserRound,
   Settings,
   Users,
+  Code2,
   Heart,
   Monitor,
   Play,
@@ -40,7 +42,7 @@ import { DownloadSettings } from './Settings'
 import './styles.css'
 
 type Tab = '发现' | '分类' | '应用库' | '管理'
-type Popup = 'account' | 'settings' | 'edit' | 'confirm' | 'members' | 'password' | null
+type Popup = 'developers' | 'account' | 'settings' | 'edit' | 'confirm' | 'members' | 'password' | null
 const categories = ['全部', ...groups]
 const guest: StoreState = { user: null, apps: [], loginReady: false }
 const savedKey = 'orbit:downloads:' + api.origin
@@ -700,6 +702,10 @@ function Store() {
         <div className="head">
           <h1>管理</h1>
           <div className="inline">
+            <button className="quiet" onClick={() => setPopup('developers')}>
+              <Code2 size={17} />
+              开发者管理
+            </button>
             <button className="quiet" onClick={() => setPopup('members')}>
               <Users size={17} />
               成员与邀请
@@ -924,7 +930,7 @@ function Store() {
             {catalog.find((a) => a.id === pending)?.name}　{progress}
           </span>
         ) : (
-          <span>Orbit 星轨　·　0.1.2</span>
+          <span>Orbit 星轨　·　0.1.3</span>
         )}
         <button className="link" onClick={() => refresh(true)}>
           <RefreshCw size={14} />
@@ -979,6 +985,8 @@ function Store() {
                 notice('密码已更新')
               }}
             />
+          ) : popup === 'developers' && owner ? (
+            <Developers apps={catalog} />
           ) : popup === 'members' && owner ? (
             <Members />
           ) : popup === 'edit' && owner ? (

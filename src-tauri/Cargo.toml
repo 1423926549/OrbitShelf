@@ -1,6 +1,6 @@
 [package]
 name = "orbit"
-version = "0.1.2"
+version = "0.1.3"
 description = "Orbit 星轨应用商店"
 edition = "2021"
 

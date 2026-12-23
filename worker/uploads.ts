@@ -1,3 +1,4 @@
+import { checkTarget } from './publisher'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { fail, now, type Config, type Ctx, type Env } from './context'
@@ -29,6 +30,7 @@ async function find(c: Ctx, id: string) {
 export async function getUpload(c: Ctx, id: string) {
   const row = await find(c, id)
   if (!row || row.expires <= now()) fail(404, '上传记录已过期，请重新选择文件')
+  if (c.get('publishing')) await checkTarget(c, row.app_id)
   return row
 }
 
@@ -52,6 +54,7 @@ uploads.post('/', bodyLimit({ maxSize: 4096 }), async (c) => {
     fail(400, '安装包、版本号或文件大小无效')
   const { id, bytes, sha256, extension, appId, version } = data
   const { DB, PACKAGES } = c.env
+  if (c.get('publishing')) await checkTarget(c, appId)
   let row = await find(c, id)
   if (!row) {
     const key = 'packages/' + crypto.randomUUID() + '.' + extension

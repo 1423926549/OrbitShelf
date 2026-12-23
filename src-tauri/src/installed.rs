@@ -117,6 +117,19 @@ fn resolve(app: &App, list: &[Entry]) -> Option<(PathBuf, String)> {
         return None;
     }
     let matches = |s: &str| s == slug || s == name;
+    // A bilingual store title may append a Chinese subtitle to the Windows brand.
+    let brand = app
+        .name
+        .trim()
+        .split_once(char::is_whitespace)
+        .filter(|(prefix, suffix)| {
+            prefix.is_ascii()
+                && suffix
+                    .trim_start()
+                    .starts_with(|ch: char| ('\u{3400}'..='\u{9fff}').contains(&ch))
+        })
+        .map(|(prefix, _)| normalize(prefix))
+        .filter(|s| s.len() >= 4);
     let mut candidates = Vec::new();
     for entry in list {
         let folder = if local(&entry.folder) {
@@ -133,12 +146,17 @@ fn resolve(app: &App, list: &[Entry]) -> Option<(PathBuf, String)> {
             .file_name()
             .is_some_and(|s| s.eq_ignore_ascii_case(std::ffi::OsStr::new(&folder_name)));
         let icon_matches = matches(&stem(&entry.icon));
+        let bilingual = brand.as_ref().is_some_and(|b| {
+            *b == normalize(&entry.name) && (*b == normalize(&entry.key) || *b == stem(&entry.icon))
+        });
         let rank = if dedicated {
             3
         } else if icon_matches {
             2
         } else if matches(&normalize(&entry.name)) || matches(&normalize(&entry.key)) {
             1
+        } else if bilingual {
+            0
         } else {
             continue;
         };
@@ -155,10 +173,10 @@ fn resolve(app: &App, list: &[Entry]) -> Option<(PathBuf, String)> {
             let Ok(files) = folder.read_dir() else {
                 continue;
             };
-            let mut found = files
-                .flatten()
-                .map(|f| f.path())
-                .filter(|p| matches(&stem(p)) && launchable(p));
+            let mut found = files.flatten().map(|f| f.path()).filter(|p| {
+                (matches(&stem(p)) || (bilingual && brand.as_ref() == Some(&stem(p))))
+                    && launchable(p)
+            });
             let Some(exe) = found.next() else { continue };
             if found.next().is_some() {
                 continue;
@@ -247,6 +265,26 @@ mod tests {
             PathBuf::from(std::env::var_os("ORBIT_TEST_APP_EXE").unwrap())
         );
         assert_eq!(version, std::env::var("ORBIT_TEST_APP_VERSION").unwrap());
+    }
+
+    #[test]
+    fn bilingual_title_checks_registration() {
+        let base =
+            tempfile::tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("target")).unwrap();
+        let exe = base.path().join("desk-buddies.exe");
+        fs::write(&exe, b"fixture").unwrap();
+        let app = App {
+            id: "unique-id".into(),
+            name: "DeskBuddies 桌面小人".into(),
+        };
+        let mut entry = Entry {
+            name: "DeskBuddies".into(),
+            icon: exe.clone(),
+            ..Entry::default()
+        };
+        assert_eq!(resolve(&app, std::slice::from_ref(&entry)).unwrap().0, exe);
+        entry.name = "DeskBuddies Pro".into();
+        assert!(resolve(&app, &[entry]).is_none());
     }
 
     #[test]

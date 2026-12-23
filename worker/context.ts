@@ -7,7 +7,10 @@ export type Env = {
   PACKAGES: R2Bucket
   ORBIT_AUTH_KEY: string
 }
-export type Config = { Bindings: Env; Variables: { user: User | null; session: string } }
+export type Config = {
+  Bindings: Env
+  Variables: { user: User | null; session: string; publishing?: boolean }
+}
 export type Ctx = Context<Config>
 export function fail(
   status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 502 | 503,

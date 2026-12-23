@@ -1,3 +1,4 @@
+import { verifyPublisher, developers, checkTarget, accessSQL } from './publisher'
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { cors } from 'hono/cors'
@@ -89,12 +90,12 @@ const select = `SELECT a.id,a.name,a.category,a.summary,a.description,a.visibili
  r.version,r.bytes,r.sha256,r.extension,r.object_key,r.changes,r.created,
  EXISTS(SELECT 1 FROM favorites f WHERE f.app_id=a.id AND f.user_id=?) AS favorite
  FROM apps a JOIN releases r ON r.id=(SELECT id FROM releases WHERE app_id=a.id ORDER BY id DESC LIMIT 1)`
-async function lookup(c: Ctx, id: string) {
+async function lookup(c: Ctx, id: string, publishing = false) {
   const user = c.get('user')
   const row = await c.env.DB.prepare(select + ' WHERE a.id=?')
     .bind(user?.id ?? '', id)
     .first<Row>()
-  if (!row || !permitted(row, user)) fail(404, '未找到应用')
+  if (!row || (!publishing && !permitted(row, user))) fail(404, '未找到应用')
   return row
 }
 
@@ -167,6 +168,7 @@ api.use('/admin/*', async (c, next) => {
   await next()
 })
 api.route('/admin', accounts)
+api.route('/admin/developers', developers)
 api.route('/admin/uploads', uploads)
 api.patch('/admin/apps/:id', async (c) => {
   const { DB } = c.env,
@@ -198,8 +200,9 @@ function semver(version: string) {
     fail(400, '版本号请使用 1.2.3 格式')
   return parts.reduce((v, n) => v * 100000 + Number(n), 0)
 }
-api.post(
-  '/admin/apps',
+const releases = new Hono<Config>()
+releases.post(
+  '/apps',
   bodyLimit({
     maxSize: legacyPackageLimit + 1024 * 1024,
     onError: () => fail(413, '请使用新版星轨分片上传安装包'),
@@ -208,19 +211,37 @@ api.post(
     const { DB, PACKAGES } = c.env
     const form = await c.req.formData().catch(() => fail(400, '无法读取表单'))
     const oldId = field(form, 'id', 36, false)
+    if (c.get('publishing')) await checkTarget(c, oldId)
     const uploadId = field(form, 'uploadId', 36, false)
     const upload = uploadId ? await getUpload(c, uploadId) : null
     if (upload && upload.app_id !== oldId) fail(409, '上传记录不属于当前应用')
     if (upload?.published_id) return c.json({ id: upload.published_id })
-    const old = oldId ? await lookup(c, oldId) : null
+    const publishing = c.get('publishing') === true
+    if (!publishing) owner(c)
+    const old = oldId ? await lookup(c, oldId, publishing) : null
+    if (publishing && old && !old.published) fail(409, '应用已下架')
+    if (publishing && old) {
+      if (form.get('name') !== old.name) fail(409, '应用名称与 ID 不一致')
+      form.set('visibility', old.visibility)
+      form.set('allowed', JSON.parse(old.allowed).join(','))
+      for (const key of ['summary', 'category', 'description'] as const)
+        if (!form.has(key)) form.set(key, old[key])
+      if (form.has('removeBanner')) fail(400, '升级时请保留横幅')
+    } else if (publishing && !form.has('visibility')) form.set('visibility', 'public')
     const id = old?.id ?? crypto.randomUUID()
     const name = field(form, 'name', 48),
       category = field(form, 'category', 12),
       summary = field(form, 'summary', 80)
+    if (
+      !old &&
+      (await DB.prepare('SELECT 1 FROM apps WHERE lower(trim(name))=lower(?)').bind(name).first())
+    )
+      fail(409, '已存在同名应用')
     const description = field(form, 'description', 2500, false) || summary
     const visibility = field(form, 'visibility', 16)
     if (!Object.hasOwn(visibilityLabels, visibility) || !categories.includes(category))
       fail(400, '分类或权限无效')
+    if (publishing && !old && visibility === 'selected') fail(400, '首发不支持指定成员')
     const allowed =
       visibility === 'selected'
         ? [
@@ -242,7 +263,7 @@ api.post(
     const direct = file instanceof File && file.size > 0
     if (direct && upload) fail(400, '重复的安装包')
     const release = !!upload || direct
-    if (!release && !old) fail(400, '请提供安装包')
+    if (!release && (!old || publishing)) fail(400, '请提供安装包')
     const version = field(form, 'version', 18, release)
     const changes = field(form, 'changes', 2000, false)
     const hash = field(form, 'sha256', 64, release)
@@ -296,6 +317,18 @@ api.post(
         await PACKAGES.put(bannerKey, bytes, { httpMetadata: { contentType: type } })
         newKeys.push(bannerKey)
       }
+      if (publishing && !c.get('user')!.owner) {
+        const user = c.get('user')!
+        if (
+          !(await DB.prepare(
+            'SELECT 1 FROM developers d JOIN accounts a ON a.user_id=d.user_id WHERE d.user_id=? AND a.disabled=0',
+          )
+            .bind(user.id)
+            .first())
+        )
+          fail(403, '开发者权限已撤销')
+        await checkTarget(c, oldId)
+      }
       const values = [
         name,
         summary,
@@ -314,8 +347,8 @@ api.post(
               'UPDATE apps SET name=?,summary=?,category=?,description=?,visibility=?,allowed=?,icon=?,banner=?,updated=? WHERE id=?',
             ).bind(...values)
           : DB.prepare(
-              'INSERT INTO apps(name,summary,category,description,visibility,allowed,icon,banner,updated,id,published) VALUES (?,?,?,?,?,?,?,?,?,?,1)',
-            ).bind(...values),
+              'INSERT INTO apps(name,summary,category,description,visibility,allowed,icon,banner,updated,id,published,creator_id) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)',
+            ).bind(...values, c.get('user')!.id),
       )
       if (release) {
         const key = upload?.object_key ?? id + '/releases/' + crypto.randomUUID() + '.' + ext
@@ -353,6 +386,21 @@ api.post(
     return c.json({ id }, old ? 200 : 201)
   },
 )
+api.route('/admin', releases)
+
+const publisher = new Hono<Config>()
+publisher.use('*', verifyPublisher)
+publisher.get('/apps', async (c) => {
+  const user = c.get('user')!
+  const { results } = await c.env.DB.prepare(select + (user.owner ? '' : ' WHERE ' + accessSQL))
+    .bind(user.id, ...(user.owner ? [] : [user.id, user.id]))
+    .all<Row>()
+  return c.json({ user, apps: results.map((row) => present(row, user)) })
+})
+publisher.route('/uploads', uploads)
+publisher.route('/', releases)
+api.route('/publish', publisher)
+
 export default {
   fetch: api.fetch,
   async scheduled(_event: ScheduledController, env: Env) {

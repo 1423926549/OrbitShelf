@@ -29,7 +29,15 @@ const mf = new Miniflare({
 try {
   const db = await mf.getD1Database('DB')
   await db.batch(
-    ['0001_store', '0002_invites', '0003_uploads', '0004_activation', '0005_featured']
+    [
+      '0001_store',
+      '0002_invites',
+      '0003_uploads',
+      '0004_activation',
+      '0005_featured',
+      '0006_publish_nonces',
+      '0007_developers',
+    ]
       .map((name) => readFileSync('worker/migrations/' + name + '.sql', 'utf8'))
       .join('\n')
       .split(';')
@@ -167,13 +175,14 @@ try {
   await expect(req('/admin/users', friend), 403)
   await expect(req('/admin/apps', friend, 'POST'), 403)
   await expect(req('/admin/apps', null, 'POST'), 403)
+  await expect(req('/publish/apps'), 401)
   assert.equal((await expect(req('/admin/users', owner))).length, 3)
   const bytes = Buffer.from('sample package, never executed')
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
     'base64',
   )
-  const upload = async (visibility, values = {}) => {
+  const upload = async (visibility, values = {}, publisher) => {
     const form = new FormData()
     for (const [k, v] of Object.entries({
       name: '星轨 ' + visibility,
@@ -188,11 +197,17 @@ try {
       form.set(k, v)
     form.set('package', new Blob([bytes]), 'test.exe')
     form.set('icon', new Blob([png], { type: 'image/png' }), 'test.png')
-    form.set('banner', new Blob([png], { type: 'image/png' }), 'banner.png')
+    if (!values.removeBanner) form.set('banner', new Blob([png], { type: 'image/png' }), 'banner.png')
     const encoded = new globalThis.Response(form)
-    return req('/admin/apps', owner, 'POST', await encoded.arrayBuffer(), {
-      'Content-Type': encoded.headers.get('Content-Type'),
-    })
+    return req(
+      publisher ? '/publish/apps' : '/admin/apps',
+      publisher ?? owner,
+      'POST',
+      await encoded.arrayBuffer(),
+      {
+        'Content-Type': encoded.headers.get('Content-Type'),
+      },
+    )
   }
   const ids = {}
   const partSize = 8 * 1024 * 1024
@@ -277,7 +292,7 @@ try {
     if (res.status !== 201) console.log('Upload failure', res.status, await res.clone().text())
     ids[v] = (await expect(res, 201)).id
   }
-  const bad = await upload('public', { sha256: 'a'.repeat(64) })
+  const bad = await upload('public', { name: '校验失败', sha256: 'a'.repeat(64) })
   assert.equal(bad.status, 400, await bad.text())
   await expect(upload('public', { id: ids.public }), 409)
   await expect(upload('public', { id: ids.public, version: '0.2.0' }))
@@ -329,6 +344,8 @@ try {
       'Content-Type': 'application/json',
     })
   await expect(edit(friend, 'public', { published: false }), 403)
+  await expect(edit(owner, 'selected', { featured: true }), 400)
+  await expect(upload('selected', { id: ids.selected, version: '0.1.3' }))
   await expect(edit(owner, 'selected', { featured: true }))
   await expect(edit(owner, 'public', { featured: true }))
   assert.equal((await apps(owner)).filter((a) => a.featured).length, 2)
@@ -339,6 +356,40 @@ try {
   await expect(edit(owner, 'selected', { published: false }))
   assert.equal((await apps(owner)).filter((a) => a.featured).length, 0)
   await expect(req(route('selected', 'download'), friend), 404)
+  const grant = (developer, assigned = []) =>
+    post('/admin/developers/' + friendId, { developer, assigned }, owner)
+  await expect(req('/publish/apps', friend), 403)
+  await expect(req('/admin/developers', friend), 403)
+  await expect(grant(true, ['orbit-shelf']), 400)
+  await expect(grant(true, [ids.members]))
+  const list = async () => (await expect(req('/publish/apps', friend))).apps
+  assert.deepEqual(
+    (await list()).map((a) => a.id),
+    [ids.members],
+  )
+  await expect(upload('public', { id: ids.owner, version: '2.0.0' }, friend), 403)
+  await expect(
+    post('/publish/uploads', { ...meta, id: crypto.randomUUID(), appId: ids.owner }, friend),
+    403,
+  )
+  await expect(upload('public', { name: '星轨 members', id: ids.members, version: '2.0.0' }, friend))
+  assert.equal((await list())[0].visibility, 'members')
+  const created = (await expect(upload('public', { name: '开发者首发' }, friend), 201)).id
+  await expect(upload('public', { name: '开发者首发', id: created, version: '0.1.1' }, friend))
+  await expect(grant(true))
+  assert.deepEqual(
+    (await list()).map((a) => a.id),
+    [created],
+  )
+  assert(
+    (await expect(req('/admin/developers', owner)))
+      .find((d) => d.id === friendId)
+      .owned.includes(created),
+  )
+  await expect(grant(false))
+  await expect(req('/publish/apps', friend), 403)
+  await expect(upload('public', { name: '开发者首发', id: created, version: '0.1.2' }, friend), 403)
+  console.log('PASS developer grants, ownership, collaborator updates, revocation')
   await expect(req('/auth/logout', friend, 'POST'))
   await expect(req('/store', friend), 401)
   const second = await login(2)

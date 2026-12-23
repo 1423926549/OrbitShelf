@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS publish_nonces (nonce TEXT PRIMARY KEY, expires INTEGER NOT NULL);

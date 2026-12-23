@@ -1,4 +1,4 @@
-//! Non-interactive owner publishing. No shell, arbitrary URL or token inputs.
+//! Account-scoped publishing. No shell, arbitrary URL or token inputs.
 use super::{http::Client, wide};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -26,6 +26,7 @@ struct Manifest {
     changes: String,
     id: Option<String>,
     icon: Option<PathBuf>,
+    banner: Option<PathBuf>,
     summary: Option<String>,
     description: Option<String>,
     category: Option<String>,
@@ -40,7 +41,10 @@ struct Item {
     summary: String,
     description: String,
     visibility: String,
+    #[serde(default)]
     allowed: Vec<String>,
+    banner: bool,
+    bytes: u64,
     published: bool,
     sha256: String,
 }
@@ -68,8 +72,8 @@ impl Store<'_> {
                         }
                         error = "星轨响应不完整".into();
                     } else {
-                        if status == 401 || status == 403 {
-                            return Err("管理员登录已失效或权限不足，请在星轨重新登录".into());
+                        if status == 401 {
+                            return Err("星轨登录已失效，请在星轨重新登录".into());
                         }
                         error = format!(
                             "HTTP {status} {}",
@@ -90,10 +94,7 @@ impl Store<'_> {
         Err(error)
     }
     fn catalog(&self) -> Result<Vec<Item>> {
-        let mut data = self.send("GET", "/api/store", "application/json", &[])?;
-        if data["user"]["owner"] != true {
-            return Err("请先在对应的星轨客户端登录管理员账号".into());
-        }
+        let mut data = self.send("GET", "/api/publish/apps", "application/json", &[])?;
         serde_json::from_value(data["apps"].take()).map_err(|_| "无法读取应用目录".into())
     }
 }
@@ -246,6 +247,22 @@ fn execute(store: &Store, mode: &str, path: Option<&Path>) -> Result<Value> {
     } else {
         None
     };
+    let banner = if let Some(path) = m.banner {
+        let mut data = Vec::new();
+        local_file(root, &path, 4194304)?
+            .read_to_end(&mut data)
+            .map_err(|e| e.to_string())?;
+        if !(data.starts_with(b"\x89PNG\r\n\x1a\n")
+            || data.starts_with(&[255, 216, 255])
+            || (data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WEBP")))
+        {
+            return Err("横幅必须为 PNG、JPG 或 WebP".into());
+        }
+        Some(data)
+    } else {
+        None
+    };
+    let has_banner = banner.is_some() || old.is_some_and(|a| a.banner);
     let mut file = local_file(root, &m.package, 2147483648)?;
     let size = file.metadata().map_err(|e| e.to_string())?.len();
     let ext = m
@@ -272,7 +289,7 @@ fn execute(store: &Store, mode: &str, path: Option<&Path>) -> Result<Value> {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    let plan = json!({"origin":ORIGIN,"operation":if old.is_some(){"update"}else{"create"},"id":id,"name":name,"version":m.version,"previous":old.map(|a|&a.version),"visibility":visibility,"bytes":size,"sha256":sha});
+    let plan = json!({"origin":ORIGIN,"operation":if old.is_some(){"update"}else{"create"},"id":id,"name":name,"version":m.version,"banner":has_banner,"previous":old.map(|a|&a.version),"visibility":visibility,"bytes":size,"sha256":sha});
     if mode == "--orbit-plan" {
         return Ok(plan);
     }
@@ -288,7 +305,7 @@ fn execute(store: &Store, mode: &str, path: Option<&Path>) -> Result<Value> {
     let begin = json!({"id":upload,"appId":id,"bytes":size,"version":m.version,"extension":ext,"sha256":sha});
     let session = store.send(
         "POST",
-        "/api/admin/uploads",
+        "/api/publish/uploads",
         "application/json",
         begin.to_string().as_bytes(),
     )?;
@@ -303,7 +320,7 @@ fn execute(store: &Store, mode: &str, path: Option<&Path>) -> Result<Value> {
             if parts.iter().any(|v| *v == i) {
                 continue;
             }
-            let url = format!("/api/admin/uploads/{upload}/{i}?sha256={}", digest(chunk));
+            let url = format!("/api/publish/uploads/{upload}/{i}?sha256={}", digest(chunk));
             let response = store.send("PUT", &url, "application/octet-stream", chunk)?;
             if response["ok"] != true {
                 return Err("上传未确认".into());
@@ -324,10 +341,15 @@ fn execute(store: &Store, mode: &str, path: Option<&Path>) -> Result<Value> {
             body.extend(data);
             body.extend(b"\r\n");
         }
+        if let Some(data) = banner {
+            body.extend(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"banner\"; filename=\"banner\"\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes());
+            body.extend(data);
+            body.extend(b"\r\n");
+        }
         body.extend(format!("--{boundary}--\r\n").as_bytes());
         let response = store.send(
             "POST",
-            "/api/admin/apps",
+            "/api/publish/apps",
             &format!("multipart/form-data; boundary={boundary}"),
             &body,
         )?;
@@ -340,6 +362,8 @@ fn execute(store: &Store, mode: &str, path: Option<&Path>) -> Result<Value> {
             && a.published
             && a.version == m.version
             && a.name == name
+            && a.bytes == size
+            && a.banner == has_banner
             && a.sha256 == sha
             && a.visibility == visibility
     }) {
@@ -362,7 +386,7 @@ pub(crate) fn run(mode: &str, args: Vec<OsString>) -> Result<Value> {
         };
     let client = Client::new(ORIGIN)?;
     let token = crate::account::read_session(ORIGIN.to_string())?
-        .ok_or("请先在对应的星轨客户端登录管理员账号")?;
+        .ok_or("请先在星轨客户端登录开发者或管理员账号")?;
     if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("会话无效，请重新登录".into());
     }

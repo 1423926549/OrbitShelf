@@ -175,10 +175,21 @@ api.patch('/admin/apps/:id', async (c) => {
     row = await lookup(c, c.req.param('id'))
   const change = await c.req.json().catch(() => null)
   if (typeof change?.featured === 'boolean' && row.published) {
-    if (change.featured && !row.banner) fail(400, '请先上传精选横幅')
-    await DB.prepare('UPDATE apps SET featured=? WHERE id=? AND published=1')
-      .bind(+change.featured, row.id)
-      .run()
+    if (change.featured) {
+      if (!row.banner) fail(400, '请先上传精选横幅')
+      // Recheck the target inside the batch so a concurrent delisting keeps the old pick.
+      const eligible = "id=? AND published=1 AND banner IS NOT NULL AND banner<>''"
+      const [, selected] = await DB.batch([
+        DB.prepare(
+          `UPDATE apps SET featured=0 WHERE featured=1 AND id<>?
+           AND EXISTS (SELECT 1 FROM apps WHERE ${eligible})`,
+        ).bind(row.id, row.id),
+        DB.prepare(`UPDATE apps SET featured=1 WHERE ${eligible}`).bind(row.id),
+      ])
+      if (!selected.meta.changes) fail(409, '应用状态已变化，请刷新后重试')
+    } else {
+      await DB.prepare('UPDATE apps SET featured=0 WHERE id=?').bind(row.id).run()
+    }
   } else if (typeof change?.published === 'boolean') {
     await DB.prepare(
       'UPDATE apps SET published=?,featured=CASE WHEN ?=0 THEN 0 ELSE featured END WHERE id=?',
@@ -344,8 +355,9 @@ releases.post(
       statements.push(
         old
           ? DB.prepare(
-              'UPDATE apps SET name=?,summary=?,category=?,description=?,visibility=?,allowed=?,icon=?,banner=?,updated=? WHERE id=?',
-            ).bind(...values)
+              `UPDATE apps SET featured=CASE WHEN ? IS NULL THEN 0 ELSE featured END,
+               name=?,summary=?,category=?,description=?,visibility=?,allowed=?,icon=?,banner=?,updated=? WHERE id=?`,
+            ).bind(bannerKey, ...values)
           : DB.prepare(
               'INSERT INTO apps(name,summary,category,description,visibility,allowed,icon,banner,updated,id,published,creator_id) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)',
             ).bind(...values, c.get('user')!.id),

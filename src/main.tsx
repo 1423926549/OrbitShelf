@@ -170,8 +170,8 @@ function Store() {
   const owner = !!user?.owner
   const detail = catalog.find((a) => a.id === selection?.id)
   const available = catalog.filter((a) => a.published)
-  const featured = available.filter((a) => a.featured && a.banner)
-  const feature = featured[0] ?? available[0]
+  const featured = available.find((a) => a.featured && a.banner)
+  const heroApp = featured ?? available[0]
   const query = search.trim().toLowerCase()
   const canOpen = (a: Item) => Object.hasOwn(installed, a.id)
   const currentVersion = (a: Item) => (canOpen(a) ? installed[a.id] : saved[a.id])
@@ -624,7 +624,7 @@ function Store() {
   function discover() {
     return (
       <>
-        {!feature && (
+        {!heroApp && (
           <section className="hero">
             <Sky />
             <div className="copy">
@@ -655,14 +655,7 @@ function Store() {
             </div>
           </section>
         )}
-        {feature && (
-          <Featured
-            apps={featured.length ? featured : [feature]}
-            blocked={!!popup || !!pending || !!opening}
-            action={action}
-            details={setDetail}
-          />
-        )}
+        {heroApp && <Featured app={heroApp} action={action} details={setDetail} />}
         <div className="head">
           <h2>推荐应用</h2>
           {filters}
@@ -670,10 +663,7 @@ function Store() {
         <ScrollOverlay key={category} label="推荐应用和最近更新">
           {grid(
             category === '全部'
-              ? (filtered.length > Math.max(1, featured.length)
-                  ? filtered.filter((a) => a !== feature && !a.featured)
-                  : filtered
-                ).slice(0, 6)
+              ? (filtered.length > 1 ? filtered.filter((a) => a !== heroApp) : filtered).slice(0, 6)
               : filtered,
           )}
           {!!available.length && (
@@ -833,7 +823,7 @@ function Store() {
     const shown = catalog.filter(
       (a) =>
         (adminStatus === '全部' ||
-          (adminStatus === '精选' ? a.featured : a.published === (adminStatus === '已上架'))) &&
+          (adminStatus === '精选' ? a === featured : a.published === (adminStatus === '已上架'))) &&
         (!adminGroup || adminGroup === a.category) &&
         (!adminAccess || adminAccess === a.visibility) &&
         (!query ||
@@ -934,7 +924,7 @@ function Store() {
                 (a.published ? '' : ' · 已下架'),
               <div className="inline">
                 {a.published &&
-                  (a.featured ? (
+                  (a === featured ? (
                     <button
                       className="badge"
                       aria-label={'取消精选' + a.name}
@@ -947,6 +937,7 @@ function Store() {
                   ) : a.banner ? (
                     <button
                       className="quiet"
+                      title={featured ? '替换当前精选「' + featured.name + '」' : '设为首页精选'}
                       onClick={() => mutate(api.change(a.id, { featured: true }))}
                     >
                       设为精选
@@ -1087,7 +1078,7 @@ function Store() {
             {catalog.find((a) => a.id === pending)?.name}　{progress}
           </span>
         ) : (
-          <span>Orbit 星轨　·　0.1.4</span>
+          <span>Orbit 星轨　·　0.1.5</span>
         )}
         <button className="link" onClick={() => refresh(true)}>
           <RefreshCw size={14} />

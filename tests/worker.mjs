@@ -28,22 +28,23 @@ const mf = new Miniflare({
 })
 try {
   const db = await mf.getD1Database('DB')
-  await db.batch(
-    [
-      '0001_store',
-      '0002_invites',
-      '0003_uploads',
-      '0004_activation',
-      '0005_featured',
-      '0006_publish_nonces',
-      '0007_developers',
-    ]
+  const migrate = (names) => db.batch(
+    names
       .map((name) => readFileSync('worker/migrations/' + name + '.sql', 'utf8'))
       .join('\n')
       .split(';')
       .filter((x) => x.trim())
       .map((s) => db.prepare(s)),
   )
+  await migrate([
+    '0001_store',
+    '0002_invites',
+    '0003_uploads',
+    '0004_activation',
+    '0005_featured',
+    '0006_publish_nonces',
+    '0007_developers',
+  ])
   const req = (url, token, method = 'GET', body, headers = {}) =>
     mf.dispatchFetch('http://localhost/api' + url, {
       method,
@@ -333,7 +334,16 @@ try {
   assert.equal(hash(new Uint8Array(await banner.arrayBuffer())), hash(png))
   await expect(upload('selected', { id: ids.selected, version: '0.1.1' }))
   assert.equal((await req(route('selected', 'banner'), friend)).status, 200)
+  const featuredIds = async (token) => (await apps(token)).filter((a) => a.featured).map((a) => a.id)
+  await db.prepare('UPDATE apps SET featured=1').run()
+  await migrate(['0008_single_featured'])
+  assert.deepEqual(await featuredIds(owner), [ids.selected])
+  await assert.rejects(
+    db.prepare('UPDATE apps SET featured=1 WHERE id=?').bind(ids.public).run(),
+    /UNIQUE constraint failed/,
+  )
   await expect(upload('selected', { id: ids.selected, version: '0.1.2', removeBanner: '1' }))
+  assert.deepEqual(await featuredIds(owner), [])
   await expect(req(route('selected', 'banner'), friend), 404)
   assert.equal((await req(route('selected', 'icon'), friend)).status, 200)
   await expect(req(route('selected', 'favorite'), friend, 'PUT'))
@@ -344,17 +354,29 @@ try {
       'Content-Type': 'application/json',
     })
   await expect(edit(friend, 'public', { published: false }), 403)
+  await expect(edit(owner, 'public', { featured: true }))
   await expect(edit(owner, 'selected', { featured: true }), 400)
+  assert.deepEqual(await featuredIds(owner), [ids.public])
   await expect(upload('selected', { id: ids.selected, version: '0.1.3' }))
   await expect(edit(owner, 'selected', { featured: true }))
-  await expect(edit(owner, 'public', { featured: true }))
-  assert.equal((await apps(owner)).filter((a) => a.featured).length, 2)
-  assert.equal((await apps(other)).filter((a) => a.featured).length, 1)
+  assert.deepEqual(await featuredIds(owner), [ids.selected])
+  assert.deepEqual(await featuredIds(other), [])
   await expect(edit(owner, 'public', { featured: false }))
-  assert.equal((await apps(owner)).filter((a) => a.featured).length, 1)
+  assert.deepEqual(await featuredIds(owner), [ids.selected])
+  await expect(edit(owner, 'public', { featured: true }))
+  assert.deepEqual(await featuredIds(owner), [ids.public])
+  assert.deepEqual(await featuredIds(other), [ids.public])
+  await expect(edit(owner, 'public', { featured: false }))
+  assert.deepEqual(await featuredIds(owner), [])
+  await Promise.all(
+    ['public', 'selected'].map((id) => expect(edit(owner, id, { featured: true }))),
+  )
+  assert.equal((await featuredIds(owner)).length, 1)
+  await expect(edit(owner, 'selected', { featured: true }))
   await expect(edit(friend, 'selected', { featured: false }), 403)
   await expect(edit(owner, 'selected', { published: false }))
-  assert.equal((await apps(owner)).filter((a) => a.featured).length, 0)
+  assert.deepEqual(await featuredIds(owner), [])
+  console.log('PASS single featured migration, replacement, access, cancellation and delisting')
   await expect(req(route('selected', 'download'), friend), 404)
   const grant = (developer, assigned = []) =>
     post('/admin/developers/' + friendId, { developer, assigned }, owner)

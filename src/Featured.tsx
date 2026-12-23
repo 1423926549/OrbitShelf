@@ -1,5 +1,5 @@
 import { useAppImage } from './images'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { ChevronRight, Sparkles } from 'lucide-react'
 import type { StoreItem } from '../shared/store'
 import { drawSky } from './sky'
@@ -20,53 +20,17 @@ export function Sky({ app, file, reset = false }: { app?: StoreItem; file?: File
 }
 
 export function Featured({
-  apps,
-  blocked,
+  app,
   action,
   details,
 }: {
-  apps: StoreItem[]
-  blocked: boolean
+  app: StoreItem
   action: (app: StoreItem, large: boolean) => ReactNode
   details: (app: StoreItem) => void
 }) {
-  const [selected, select] = useState('')
-  const [paused] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const [hover, hovering] = useState(false)
-  const [focused, focus] = useState(false)
-  const index = Math.max(
-    0,
-    apps.findIndex((a) => a.id === selected),
-  )
-  const app = apps[index]
-  const next = apps[(index + 1) % apps.length].id
-  const previous = apps[(index + apps.length - 1) % apps.length].id
-  useEffect(() => {
-    if (apps.length < 2 || paused || blocked || hover || focused) return
-    const timer = window.setInterval(() => {
-      if (!document.hidden) select(next)
-    }, 6000)
-    return () => window.clearInterval(timer)
-  }, [apps.length, paused, blocked, hover, focused, next])
   return (
-    <section
-      className="hero"
-      aria-label="首页推荐"
-      aria-roledescription="轮播"
-      onMouseEnter={() => hovering(true)}
-      onMouseLeave={() => hovering(false)}
-      onFocus={(e) => focus(e.target.matches(':focus-visible'))}
-      onBlur={() => focus(false)}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowRight') select(next)
-        if (e.key === 'ArrowLeft') select(previous)
-      }}
-    >
-      {[app, ...(apps.length > 1 && !paused ? [apps[(index + 1) % apps.length]] : [])].map((item) => (
-        <div key={item.id} className="slide-art" hidden={item !== app}>
-          <Sky app={item} />
-        </div>
-      ))}
+    <section className="hero" aria-label="首页推荐">
+      <Sky key={app.id} app={app} />
       <div className="copy">
         <div className="tag">
           <Sparkles size={16} fill="currentColor" />

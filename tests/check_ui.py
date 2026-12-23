@@ -174,19 +174,27 @@ with sync_playwright() as pw:
     page.locator('.row').nth(1).get_by_text('设为精选').click()
     page.get_by_text('首页精选').wait_for()
     page.locator('.row').first.get_by_text('设为精选').click()
-    page.get_by_text('首页精选').nth(1).wait_for()
+    page.locator('.row').first.get_by_text('首页精选').wait_for()
+    assert page.get_by_text('首页精选').count()==1
+    assert page.locator('.row').nth(1).get_by_text('设为精选').is_visible()
     click('发现')
-    page.mouse.move(1,1)
     assert page.locator('.hero h1').inner_text()=='声屿'
-    page.locator('.hero h1').get_by_text('光屿',exact=True).wait_for(timeout=11000)
-    assert page.locator('.slide-controls').count()==0
-    page.locator('.hero .link').press('ArrowLeft')
-    assert page.locator('.hero h1').inner_text()=='声屿'
+    assert page.locator('.hero .tag').inner_text()=='本周精选'
+    assert page.locator('.hero[aria-roledescription="轮播"]').count()==0
     page.locator('.hero .link').press('ArrowRight')
-    assert page.locator('.hero h1').inner_text()=='光屿'
+    assert page.locator('.hero h1').inner_text()=='声屿'
     click('管理')
     click('取消精选声屿')
     page.locator('.row').first.get_by_text('设为精选').wait_for()
+    assert page.get_by_text('首页精选').count()==0
+    click('发现')
+    assert page.locator('.hero .tag').inner_text()=='应用推荐'
+    click('管理')
+    page.locator('.row').nth(1).get_by_text('设为精选').click()
+    page.locator('.row').nth(1).get_by_text('首页精选').wait_for()
+    click('发现')
+    assert page.locator('.hero h1').inner_text()=='光屿'
+    click('管理')
     page.locator('.row').nth(2).get_by_text('下架').click()
     page.get_by_text('上架',exact=True).wait_for()
     click('已下架')

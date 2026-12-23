@@ -471,9 +471,6 @@ canvas {
 .detail:has(.custom-banner)::before {
   background: linear-gradient(90deg, #080f24f5, #0b142cbb 40%, #0c132c22 80%);
 }
-.slide-art:not([hidden]) {
-  display: contents;
-}
 @media (prefers-reduced-motion: no-preference) {
   .hero canvas,
   .hero .custom-banner {

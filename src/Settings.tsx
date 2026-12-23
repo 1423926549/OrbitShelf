@@ -2,7 +2,7 @@ import type { Options } from './notifications'
 import { useEffect, useState } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { FolderOpen, Folder, Settings, RotateCcw, RefreshCw, Download } from 'lucide-react'
-const currentVersion = '0.1.4'
+const currentVersion = '0.1.5'
 
 type Preferences = { directory: string; installDirectory: string | null; autoInstall: boolean }
 type FolderIssue = { message: string; alternative: string | null }

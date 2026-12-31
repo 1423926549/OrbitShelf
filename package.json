@@ -1,9 +1,13 @@
 {
   "name": "orbit-shelf",
   "private": true,
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "module",
   "scripts": {
+    "site:dev": "vite website --host 127.0.0.1 --port 4175 --strictPort",
+    "site:build": "tsc -p website --noEmit && vite build website",
+    "site:preview": "vite preview website --host 127.0.0.1 --port 4175 --strictPort",
+    "site:sync": "node scripts/sync-website.mjs",
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "api:migrate": "wrangler d1 migrations apply DB --local",
     "api:init": "node scripts/init-auth.mjs",
@@ -28,10 +32,13 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260702.1",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@gsap/react": "^2.1.2",
     "@tauri-apps/cli": "^2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "esbuild": "^0.28.2",
+    "gsap": "^3.15.1",
     "hono": "^4.13.22",
     "miniflare": "^4.20260730.0",
     "prettier": "^3.10.3",

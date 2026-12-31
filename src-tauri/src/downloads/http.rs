@@ -12,7 +12,7 @@ struct Handle(Raw);
 impl Handle {
     fn new(h: Raw) -> Result<Self, String> {
         if h.is_null() {
-            Err(format!("无法连接商店：{}", io::Error::last_os_error()))
+            Err(format!("无法连接服务器：{}", io::Error::last_os_error()))
         } else {
             Ok(Self(h))
         }
@@ -33,7 +33,7 @@ pub(super) struct Client {
 pub(super) struct Response(Handle);
 fn check(ok: i32) -> Result<(), String> {
     if ok == 0 {
-        Err(format!("请求商店失败：{}", io::Error::last_os_error()))
+        Err(format!("请求失败：{}", io::Error::last_os_error()))
     } else {
         Ok(())
     }
@@ -190,5 +190,118 @@ impl Read for Response {
             return Err(io::Error::last_os_error());
         }
         Ok(count as usize)
+    }
+}
+
+// GitHub requests never receive the user's store credentials. Keep the connection
+// and session alive while the final response is streamed into the temporary file.
+struct PublicStream {
+    body: Response,
+    _client: Client,
+}
+impl Read for PublicStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.body.read(buf)
+    }
+}
+fn public_get(host: &str, path: &str, offset: u64) -> Result<(u32, PublicStream), String> {
+    let client = Client::connect(
+        host,
+        443,
+        WINHTTP_FLAG_SECURE,
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    )?;
+    let headers = if offset > 0 {
+        wide(&format!("Range: bytes={offset}-\r\n"))
+    } else {
+        vec![0]
+    };
+    let (status, body) = client.request("GET", path, &headers, &[])?;
+    Ok((
+        status,
+        PublicStream {
+            body,
+            _client: client,
+        },
+    ))
+}
+
+pub(super) fn github_latest() -> Result<impl Read, String> {
+    let (code, stream) = public_get(
+        "api.github.com",
+        "/repos/1423926549/OrbitShelf/releases/latest",
+        0,
+    )?;
+    if code != 200 {
+        return Err(format!("无法获取星轨版本信息（GitHub HTTP {code}）"));
+    }
+    Ok(stream.take(1024 * 1024))
+}
+
+fn redirect_location(response: &Response) -> Result<String, String> {
+    let mut buffer = vec![0u16; 8192];
+    let mut bytes = (buffer.len() * 2) as u32;
+    // WinHTTP returns the number of bytes excluding the terminating NUL.
+    unsafe {
+        check(WinHttpQueryHeaders(
+            response.0 .0,
+            WINHTTP_QUERY_LOCATION,
+            null(),
+            buffer.as_mut_ptr().cast(),
+            &mut bytes,
+            null_mut(),
+        ))?;
+    }
+    String::from_utf16(&buffer[..bytes as usize / 2]).map_err(|_| "GitHub 下载地址无效".into())
+}
+
+fn asset_path(location: &str) -> Result<&str, String> {
+    location
+        .strip_prefix("https://release-assets.githubusercontent.com")
+        .filter(|s| {
+            s.starts_with("/github-production-release-asset/")
+                && s.is_ascii()
+                && !s.contains(['\\', '#'])
+                && !s.bytes().any(|b| b.is_ascii_control())
+        })
+        .ok_or_else(|| "GitHub 返回了非预期的下载地址，已停止下载".into())
+}
+
+pub(super) fn github_installer(version: &str, offset: u64) -> Result<impl Read, String> {
+    let path = format!(
+        "/1423926549/OrbitShelf/releases/download/v{version}/Orbit_{version}_x64-setup.exe"
+    );
+    let (mut code, mut stream) = public_get("github.com", &path, offset)?;
+    if matches!(code, 301 | 302 | 303 | 307 | 308) {
+        let url = redirect_location(&stream.body)?;
+        (code, stream) = public_get(
+            "release-assets.githubusercontent.com",
+            asset_path(&url)?,
+            offset,
+        )?;
+    }
+    if (offset == 0 && code == 200) || (offset > 0 && code == 206) {
+        Ok(stream)
+    } else {
+        Err(format!("GitHub 安装包下载失败（HTTP {code}）"))
+    }
+}
+
+#[test]
+fn restrict_release_redirect() {
+    let path = "/github-production-release-asset/123/abc?sig=test";
+    assert_eq!(
+        asset_path(&format!(
+            "https://release-assets.githubusercontent.com{path}"
+        ))
+        .unwrap(),
+        path
+    );
+    for prefix in [
+        "http://release-assets.githubusercontent.com",
+        "https://release-assets.githubusercontent.com.evil.example",
+        "https://release-assets.githubusercontent.com@other.example",
+    ] {
+        assert!(asset_path(&format!("{prefix}{path}")).is_err());
     }
 }

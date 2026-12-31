@@ -1,6 +1,7 @@
 mod http;
 mod installer;
 pub(crate) mod publish;
+pub(crate) mod self_update;
 #[cfg(test)]
 mod tests;
 use crate::Library;
@@ -180,6 +181,9 @@ pub fn open_directory(app: AppHandle, install: bool) -> Result<(), String> {
         settings.directory
     };
     ensure_dir(&folder)?;
+    show_folder(&folder)
+}
+fn show_folder(folder: &Path) -> Result<(), String> {
     std::process::Command::new(
         std::env::var_os("SystemRoot")
             .map(PathBuf::from)
@@ -336,7 +340,11 @@ fn transfer<R: Read>(
         return Err("安装包校验失败，已取消保存和安装".into());
     }
     tmp.as_file().sync_all().map_err(|e| e.to_string())?;
-    let stem = format!("orbit-{}-{}", release.id, release.version);
+    let stem = if release.id == "orbit-shelf" {
+        format!("Orbit_{}_x64-setup", release.version)
+    } else {
+        format!("orbit-{}-{}", release.id, release.version)
+    };
     for i in 0..1000 {
         let suffix = if i == 0 {
             String::new()

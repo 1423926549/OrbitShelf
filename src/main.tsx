@@ -40,11 +40,14 @@ import { Editor } from './Editor'
 import { ScrollOverlay } from './ScrollOverlay'
 import { WindowControls } from './WindowControls'
 import { DownloadSettings } from './Settings'
+import { useOrbitUpdate } from './OrbitUpdate'
+import { versionLabel, newer } from './version'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useAlerts } from './useAlerts'
 import { Alerts } from './Alerts'
 import './styles.css'
 import './alerts.css'
+import './settings.css'
 
 type UninstallPlan = { name: string; path: string; version: string; direct: boolean }
 type Tab = '发现' | '分类' | '应用库' | '管理'
@@ -61,16 +64,6 @@ type Popup =
 const categories = ['全部', ...groups]
 const guest: StoreState = { user: null, apps: [], loginReady: false }
 const savedKey = 'orbit:downloads:' + api.origin
-function newer(current: string | undefined, next: string) {
-  if (!current || !/^v?\d+(?:\.\d+)*$/i.test(current)) return false
-  const parts = current.replace(/^v/i, '').split('.').map(Number)
-  const latest = next.split('.').map(Number)
-  for (let i = 0; i < Math.max(parts.length, latest.length); i++) {
-    const delta = (latest[i] ?? 0) - (parts[i] ?? 0)
-    if (delta) return delta > 0
-  }
-  return false
-}
 function downloads(key: string): Record<string, string> {
   try {
     return JSON.parse(localStorage.getItem(key) || '{}') || {}
@@ -125,6 +118,7 @@ function Modal({ children, onClose }: { children: ReactNode; onClose: () => void
 }
 
 function Store() {
+  const orbitUpdate = useOrbitUpdate()
   const [tab, setTab] = useState<Tab>('发现')
   const [selection, setDetail] = useState<Item>()
   const [category, setCategory] = useState('全部')
@@ -1077,8 +1071,10 @@ function Store() {
           <span className="transfer" role="status">
             {catalog.find((a) => a.id === pending)?.name}　{progress}
           </span>
+        ) : orbitUpdate.state.progress ? (
+          <span className="transfer" role="status">Orbit 星轨　{orbitUpdate.state.status}</span>
         ) : (
-          <span>Orbit 星轨　·　0.1.6</span>
+          <span>Orbit 星轨　·　{versionLabel}</span>
         )}
         <button className="link" onClick={() => refresh(true)}>
           <RefreshCw size={14} />
@@ -1127,6 +1123,7 @@ function Store() {
             </section>
           ) : popup === 'settings' ? (
             <DownloadSettings
+              orbitUpdate={orbitUpdate}
               onChange={setAutoInstall}
               alerts={alerts}
               focusBackground={backgroundSettings}

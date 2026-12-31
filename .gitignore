@@ -9,6 +9,7 @@ src-tauri/gen/
 tmp/
 logs/
 screenshots/
+output/playwright/
 *.log
 .env*
 !.env.example

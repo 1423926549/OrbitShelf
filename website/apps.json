@@ -1,0 +1,114 @@
+[
+  {
+    "id": "844dfc1a-b1a7-4ddc-9800-23383c298659",
+    "name": "KeyVault 密匣",
+    "summary": "纯本地零知识加密账号密码与 API 密钥管理工具，支持 Windows Hello、2FA 动态码与 GitHub 私有仓库双向静默同步。",
+    "category": "工具",
+    "icon": "/apps/844dfc1a-b1a7-4ddc-9800-23383c298659.png"
+  },
+  {
+    "id": "devstore-ferrodb-studio",
+    "name": "FerroDB Studio",
+    "summary": "多引擎数据库管理",
+    "category": "工具",
+    "icon": "/apps/devstore-ferrodb-studio.png"
+  },
+  {
+    "id": "4fabaeab-0623-4845-a8b9-3c537073c2d9",
+    "name": "InterviewCraft 面试匠",
+    "summary": "本地优先的 AI 模拟面试桌面工具，支持 Magpie 与 OpenAI 兼容接口、简历/JD 深度解析、语音对话与五维复盘报告。",
+    "category": "效率",
+    "icon": "/apps/4fabaeab-0623-4845-a8b9-3c537073c2d9.png"
+  },
+  {
+    "id": "d03f163d-0520-4afe-ba6a-a665d3748b1e",
+    "name": "PocketReef 微澜生态缸",
+    "summary": "贴合桌面任务栏上方的治愈系透明微缩玻璃生态缸，支持打字集光养鱼、鼠标涟漪投喂、真实昼夜光影与海底白噪音。",
+    "category": "其他",
+    "icon": "/apps/d03f163d-0520-4afe-ba6a-a665d3748b1e.png"
+  },
+  {
+    "id": "2467010e-0fc9-4f80-8d8e-e9c2eede8f4c",
+    "name": "DeskBuddies 桌面小人",
+    "summary": "养在 Windows 任务栏上的潮玩物理小人：会听歌蹦迪、踢 2v2 足球、坐氦气球飘天、滑彩虹物理轨道，还能自定义捏小人并自动存档。",
+    "category": "游戏",
+    "icon": "/apps/2467010e-0fc9-4f80-8d8e-e9c2eede8f4c.png"
+  },
+  {
+    "id": "devstore-force-shredder",
+    "name": "极速强删",
+    "summary": "清理难以删除的文件",
+    "category": "工具",
+    "icon": "/apps/devstore-force-shredder.png"
+  },
+  {
+    "id": "devstore-wizpulse",
+    "name": "脉盘空间",
+    "summary": "磁盘与内存空间分析",
+    "category": "工具",
+    "icon": "/apps/devstore-wizpulse.png"
+  },
+  {
+    "id": "devstore-lulu-meter",
+    "name": "噜噜能量屋",
+    "summary": "WorkBuddy 积分与用量监控",
+    "category": "工具",
+    "icon": "/apps/devstore-lulu-meter.png"
+  },
+  {
+    "id": "devstore-cute-weather-widget",
+    "name": "小云天气",
+    "summary": "常驻桌面的天气小组件",
+    "category": "工具",
+    "icon": "/apps/devstore-cute-weather-widget.png"
+  },
+  {
+    "id": "devstore-pulsedeck-music-player",
+    "name": "流光音乐",
+    "summary": "本地曲库与在线听歌",
+    "category": "音乐",
+    "icon": "/apps/devstore-pulsedeck-music-player.png"
+  },
+  {
+    "id": "devstore-folio",
+    "name": "纸墨写作台",
+    "summary": "轻量 Markdown 写作与笔记",
+    "category": "效率",
+    "icon": "/apps/devstore-folio.png"
+  },
+  {
+    "id": "devstore-mistveil-werewolf",
+    "name": "雾隐镇 · 多人桌",
+    "summary": "和朋友一起玩狼人杀",
+    "category": "游戏",
+    "icon": "/apps/devstore-mistveil-werewolf.png"
+  },
+  {
+    "id": "devstore-sky-island-workshop",
+    "name": "浮岛微工坊",
+    "summary": "在浮岛上经营放置工坊",
+    "category": "游戏",
+    "icon": "/apps/devstore-sky-island-workshop.png"
+  },
+  {
+    "id": "devstore-liyu",
+    "name": "梨语",
+    "summary": "安静、轻盈的桌面即时通讯",
+    "category": "效率",
+    "icon": "/apps/devstore-liyu.png"
+  },
+  {
+    "id": "devstore-novafiles",
+    "name": "NovaFiles",
+    "summary": "文件管理与代码编辑",
+    "category": "效率",
+    "icon": "/apps/devstore-novafiles.png"
+  },
+  {
+    "id": "devstore-ashare-radar",
+    "name": "A-Share Radar",
+    "summary": "A 股行情与多维预警",
+    "category": "工具",
+    "icon": "/apps/devstore-ashare-radar.png"
+  }
+]

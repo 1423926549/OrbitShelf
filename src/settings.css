@@ -1,0 +1,335 @@
+dialog:has(.preferences) {
+  width: min(94%, 580px);
+  max-height: calc(100dvh - 28px);
+  overflow: hidden;
+  background: #111b30;
+  border: 1px solid #364867;
+  border-radius: 20px;
+}
+.modal:has(.preferences) {
+  padding: 0;
+}
+.modal:has(.preferences) .close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  right: 18px;
+  top: 19px;
+  border-radius: 10px;
+}
+.modal:has(.preferences) .close:hover {
+  background: #263959;
+  color: white;
+}
+.preferences {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+  font-size: 14px;
+}
+.preferences strong {
+  font-weight: 600;
+}
+.settings-header,
+.settings-tabs,
+.settings-tabs button,
+.preferences h2,
+.folder-title,
+.folder-path,
+.update-row,
+.update-action,
+.folder-available,
+.update-error,
+.folder-open {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.settings-header {
+  flex: none;
+  position: static;
+  min-height: 70px;
+  padding: 12px 62px 12px 25px;
+  border-bottom: 1px solid #253451;
+  justify-content: space-between;
+}
+.settings-header h2 {
+  margin: 0;
+  font-size: 19px;
+}
+.settings-header h2 svg,
+.folder-path svg {
+  color: var(--bright);
+}
+.settings-tabs {
+  gap: 3px;
+  padding: 3px;
+  background: #0a1325;
+  border-radius: 11px;
+}
+.settings-tabs button {
+  color: var(--dim);
+  font-size: 13px;
+  padding: 7px 14px;
+  gap: 7px;
+  border-radius: 8px;
+}
+.settings-tabs [aria-pressed='true'] {
+  background: #253957;
+  color: #deebff;
+  font-weight: 600;
+  box-shadow: 0 1px 0 #ffffff12 inset;
+}
+.settings-body {
+  min-height: 0;
+  padding: 20px 25px 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #415a81 transparent;
+}
+.preferences small,
+.settings-body .install-option p {
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.55;
+  margin: 0;
+}
+.preferences .link {
+  font-size: 13px;
+  color: var(--bright);
+}
+.orbit-update {
+  border-radius: 14px;
+  background: radial-gradient(ellipse at left top, #253e69, transparent 77%), #152440;
+  border: 1px solid #314b73;
+  padding: 14px 16px;
+}
+.update-row {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.update-row img {
+  border-radius: 11px;
+}
+.update-info {
+  flex: 1;
+  min-width: 135px;
+}
+.update-info strong {
+  font-size: 16px;
+}
+.update-info span {
+  color: #bfd5fe;
+  font-size: 13px;
+  margin-left: 8px;
+}
+.update-info small {
+  display: block;
+  color: #bed1ef;
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.update-action {
+  justify-content: center;
+  background: #a7caff13;
+  border: 1px solid #a7caff30;
+  height: 34px;
+  border-radius: 10px;
+  color: #d6e6ff;
+  padding: 0 13px;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 6px;
+  text-decoration: none;
+}
+.update-action.highlighted,
+.update-action.highlighted:hover {
+  background: #aacbff;
+  color: #112753;
+}
+.update-action.icon-only {
+  width: 32px;
+  padding: 0;
+  background: none;
+  border: none;
+}
+.update-action.icon-only:hover {
+  background: #a7caff17;
+}
+.orbit-update progress {
+  display: block;
+  margin-top: 12px;
+  width: 100%;
+  height: 5px;
+  border: none;
+  border-radius: 6px;
+  overflow: hidden;
+  accent-color: #9fc4ff;
+}
+.orbit-update progress::-webkit-progress-bar {
+  background: #334868;
+}
+.orbit-update progress::-webkit-progress-value {
+  background: #9fc4ff;
+}
+.orbit-spinner {
+  animation: orbit-spin 1.2s linear infinite;
+}
+@keyframes orbit-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .orbit-spinner {
+    animation: none;
+  }
+}
+.update-saved,
+.update-error {
+  font-size: 13px;
+  border-top: 1px solid #b9d3ff20;
+  padding-top: 10px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.update-error {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.update-saved span {
+  display: block;
+  color: #abead6;
+  margin-bottom: 5px;
+}
+.folder-title {
+  justify-content: space-between;
+  min-height: 24px;
+}
+.folder-title .link {
+  margin-left: auto;
+  color: #a8bcda;
+  font-size: 12px;
+  gap: 4px;
+}
+.folder-title .link:hover,
+.preferences .link:hover {
+  color: white;
+}
+.setting-folder {
+  margin-top: 19px;
+}
+.folder-path {
+  margin: 8px 0 0;
+  padding: 5px 7px 5px 13px;
+  min-height: 44px;
+  background: #0c162a;
+  border: 1px solid #283955;
+  border-radius: 11px;
+  font-size: 13px;
+  color: #dae7ff;
+}
+.folder-open {
+  padding: 4px;
+  margin: -4px;
+  border-radius: 6px;
+}
+.folder-open:hover {
+  background: #2c4369;
+}
+.folder-path span {
+  flex: 1;
+  min-width: 0;
+  max-height: 62px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
+  scrollbar-width: thin;
+}
+.folder-path .link {
+  padding: 6px 11px;
+  border-radius: 7px;
+  background: #213354;
+  font-size: 12px;
+}
+.preferences .folder-available {
+  color: #86d9c4;
+  font-size: 11px;
+  gap: 4px;
+  margin-right: auto;
+}
+.setting-folder > small {
+  display: block;
+  margin: 7px 0 0;
+}
+.install-option:not(.background-options) {
+  border-top: 1px solid #2b3955;
+  margin-top: 19px;
+  padding-top: 18px;
+}
+.settings-body .install-option p {
+  margin-top: 5px;
+}
+.background-options .folder-title {
+  padding: 14px 0;
+}
+.background-options .folder-title:first-child {
+  padding-top: 0;
+}
+.background-options .folder-title:last-child {
+  padding-bottom: 0;
+}
+.background-options .folder-title + .folder-title {
+  border-top: 1px solid #283650;
+}
+.background-options small {
+  display: block;
+  margin-top: 4px;
+}
+.folder-issue {
+  font-size: 13px;
+  margin-top: 10px;
+  padding: 11px 13px;
+  background: #251e31;
+  border: 1px solid #ffadad26;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.folder-issue small {
+  display: block;
+  margin-top: 6px;
+}
+.folder-issue .inline {
+  margin-top: 8px;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+@media (max-width: 530px) {
+  .settings-header {
+    flex-wrap: wrap;
+    padding: 18px 16px 10px;
+  }
+  .settings-tabs {
+    flex: 1 0 100%;
+  }
+  .settings-tabs button {
+    flex: 1;
+    justify-content: center;
+    padding-inline: 3px;
+  }
+  .settings-body {
+    padding: 14px 16px 18px;
+  }
+  .update-action.highlighted {
+    width: 100%;
+  }
+  .folder-title {
+    flex-wrap: wrap;
+  }
+  .folder-title .folder-available {
+    font-size: 10px;
+  }
+}

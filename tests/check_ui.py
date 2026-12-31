@@ -337,12 +337,23 @@ with sync_playwright() as pw:
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.route('http://127.0.0.1:1420/**', asset)
     page.route('http://127.0.0.1:8788/**', api)
+    page.context.route('https://github.com/**', lambda route: route.abort())
+    page.route('https://api.github.com/repos/1423926549/OrbitShelf/releases/latest', lambda route:
+        route.fulfill(headers={'Access-Control-Allow-Origin':'*'}, json={
+            'tag_name':'v9.0.0', 'draft':False, 'prerelease':False, 'assets':[{
+                'name':'Orbit_9.0.0_x64-setup.exe', 'state':'uploaded', 'size':3072107,
+                'digest':'sha256:' + 'a'*64,
+                'browser_download_url':'https://github.com/1423926549/OrbitShelf/releases/download/v9.0.0/Orbit_9.0.0_x64-setup.exe',
+            }],
+        }))
     page.add_init_script(r"""
         window.isTauri = true
         const defaultPath = 'C:\\Users\\Orbit\\Downloads\\Orbit'
         const prefs = {directory:defaultPath,autoInstall:true}
         window.installs = {}
         window.fetchCount = 0
+        window.updateAttempts = 0
+        window.open = () => { throw Error('Desktop update must use native download') }
         window.__TAURI_INTERNALS__ = {
             metadata:{currentWindow:{label:'main'}},
             transformCallback:()=>42,
@@ -370,6 +381,19 @@ with sync_playwright() as pw:
                     else prefs.directory=args.reset?defaultPath:'D:\\应用下载'
                 }
                 if(cmd==='change_auto_install')prefs.autoInstall=args.enabled
+                if(cmd==='open_orbit_update_folder'){
+                    window.shownUpdateFolder=true
+                    return
+                }
+                if(cmd==='download_orbit_update'){
+                    if(args.version!=='9.0.0'||Object.keys(args).sort().join(',')!=='progress,version')
+                        throw Error('Unexpected update arguments')
+                    if(++window.updateAttempts===1)throw '模拟下载中断'
+                    args.progress.onmessage({phase:'downloading',percent:42})
+                    await new Promise(resolve=>window.finishUpdate=resolve)
+                    args.progress.onmessage({phase:'verifying',percent:100})
+                    return prefs.directory+'\\Orbit_9.0.0_x64-setup.exe'
+                }
                 if(cmd==='fetch_package'){
                     window.fetchCount++
                     args.progress.onmessage({phase:'installing',percent:100})
@@ -420,6 +444,35 @@ with sync_playwright() as pw:
     page.get_by_text(r'D:\Orbit\OrbitData\Downloads',exact=True).wait_for()
     page.get_by_text('此目录可写入').wait_for()
     switch.click()
+    update = page.locator('.orbit-update')
+    page.set_viewport_size({'width':800,'height':610})
+    def settings_fit():
+        assert page.locator('.settings-body').evaluate(
+            'e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight')
+    click('后台与通知')
+    assert page.get_by_role('switch').count()==5
+    settings_fit()
+    click('下载与安装')
+    click('检查更新')
+    update.get_by_text('发现新版本 v9.0.0').wait_for()
+    settings_fit()
+    click('下载新版 v9.0.0')
+    update.get_by_role('alert').filter(has_text='模拟下载中断').wait_for()
+    click('下载新版 v9.0.0')
+    update.get_by_text('42%', exact=False).wait_for()
+    assert update.get_by_role('progressbar').get_attribute('value')=='42'
+    assert not update.get_by_role('button', name='下载新版 v9.0.0').count()
+    click('关闭')
+    click('设置')
+    update.get_by_text('42%', exact=False).wait_for()
+    page.evaluate('window.finishUpdate()')
+    update.get_by_text(r'D:\Orbit\OrbitData\Downloads\Orbit_9.0.0_x64-setup.exe', exact=False).wait_for()
+    click('打开所在文件夹')
+    assert page.evaluate('window.shownUpdateFolder')
+    settings_fit()
+    page.set_viewport_size({'width':1180,'height':760})
+    assert not update.get_by_role('alert').count()
+    assert page.evaluate('window.updateAttempts===2 && window.fetchCount===0')
     click('关闭')
     page.locator('main button[title^="下载并安装"]').first.click()
     page.locator('footer .transfer').get_by_text('安装中',exact=False).wait_for()

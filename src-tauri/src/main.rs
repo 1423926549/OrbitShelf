@@ -202,6 +202,7 @@ fn main() {
             }
             app.manage(Library(Mutex::new(()), dir.clone()));
             app.manage(downloads::Transfers::default());
+            app.manage(downloads::self_update::SavedUpdate::default());
             app.manage(installed::Launchers::new(&dir));
             let window =
                 tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
@@ -229,6 +230,8 @@ fn main() {
             downloads::choose_directory,
             downloads::change_auto_install,
             downloads::fetch_package,
+            downloads::self_update::download_orbit_update,
+            downloads::self_update::open_orbit_update_folder,
             downloads::open_directory,
             installed::installed_apps,
             installed::open_installed,

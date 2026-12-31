@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
-import { UserRound, Ticket, Copy } from 'lucide-react'
+import { UserRound, Ticket, Copy, KeyRound } from 'lucide-react'
 import * as api from './api'
 import type { Member, Invite } from '../shared/store'
 
@@ -143,7 +143,12 @@ export function Login({ finish }: { finish: (token: string) => void }) {
     </form>
   )
 }
-export function ChangePassword({ login, done }: { login: string; done: () => void }) {
+type PasswordFormProps = { done: () => void } & (
+  | { login: string; member?: never }
+  | { member: Member; cancel: () => void }
+)
+export function ChangePassword(props: PasswordFormProps) {
+  const { member, done } = props
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   return (
@@ -153,20 +158,21 @@ export function ChangePassword({ login, done }: { login: string; done: () => voi
         e.preventDefault()
         if (busy) return
         const data = new FormData(e.currentTarget)
-        const current = String(data.get('current')),
+        const current = String(data.get('current') ?? ''),
           next = String(data.get('next'))
         if (next !== data.get('repeat')) {
           setError('两次输入的新密码不一致')
           return
         }
-        if (next === current) {
+        if (!member && next === current) {
           setError('新密码不能与当前密码相同')
           return
         }
         setBusy(true)
         setError('')
         try {
-          await api.changePassword(login, current, next)
+          if (member) await api.resetPassword(member, next)
+          else await api.changePassword(props.login, current, next)
           done()
         } catch (e) {
           setError((e as Error).message)
@@ -175,24 +181,34 @@ export function ChangePassword({ login, done }: { login: string; done: () => voi
         }
       }}
     >
-      <h2 id="dialog-title">修改密码</h2>
-      <label>
-        当前密码
-        <input
-          autoFocus
-          type="password"
-          name="current"
-          autoComplete="current-password"
-          required
-          maxLength={128}
-        />
-      </label>
+      <h2 id="dialog-title">{member ? '重置成员密码' : '修改密码'}</h2>
+      {member ? (
+        <div className="reset-target">
+          <strong>{member.login}</strong>
+          <small>星轨 ID {member.id}</small>
+          {member.disabled && <small>重置后仍为禁用状态</small>}
+        </div>
+      ) : (
+        <label>
+          当前密码
+          <input
+            autoFocus
+            type="password"
+            name="current"
+            autoComplete="current-password"
+            required
+            maxLength={128}
+          />
+        </label>
+      )}
       <label>
         新密码
         <input
+          autoFocus={!!member}
           type="password"
           name="next"
           autoComplete="new-password"
+          readOnly={busy}
           placeholder="至少 10 位"
           required
           minLength={10}
@@ -205,21 +221,39 @@ export function ChangePassword({ login, done }: { login: string; done: () => voi
           type="password"
           name="repeat"
           autoComplete="new-password"
+          readOnly={busy}
           required
           minLength={10}
           maxLength={128}
         />
       </label>
-      <small>修改后，其他设备需要重新登录。</small>
+      <small>
+        {member
+          ? '重置后，该成员的所有设备将退出登录。请私下告知新密码，提醒对方登录后自行修改。'
+          : '修改后，其他设备需要重新登录。'}
+      </small>
       {error && <small role="alert">{error}</small>}
-      <button type="submit" className="primary" disabled={busy}>
-        {busy ? '正在保存…' : '保存密码'}
-      </button>
+      {member ? (
+        <div className="reset-actions">
+          <button type="button" className="quiet" disabled={busy} onClick={props.cancel}>
+            取消
+          </button>
+          <button type="submit" className="primary" disabled={busy}>
+            {busy ? '正在重置…' : '确认重置'}
+          </button>
+        </div>
+      ) : (
+        <button type="submit" className="primary" disabled={busy}>
+          {busy ? '正在保存…' : '保存密码'}
+        </button>
+      )}
     </form>
   )
 }
 export function Members() {
   const [users, setUsers] = useState<Member[]>([])
+  const [target, setTarget] = useState<Member>()
+  const [success, setSuccess] = useState('')
   const [codes, setCodes] = useState<Invite[]>([])
   const [fresh, setFresh] = useState<{ id: string; code: string }>()
   const [copied, setCopied] = useState(false)
@@ -243,9 +277,21 @@ export function Members() {
   useEffect(() => {
     void update()
   }, [])
+  if (target)
+    return (
+      <ChangePassword
+        member={target}
+        cancel={() => setTarget(undefined)}
+        done={() => {
+          setSuccess('已重置「' + target.login + '」的密码')
+          setTarget(undefined)
+        }}
+      />
+    )
   return (
     <div className="members">
       <h2 id="dialog-title">成员与邀请</h2>
+      {success && <small role="status">{success}</small>}
       <small>六位邀请码，7 天内可用一次。完整邀请码仅在生成时显示，请及时复制。</small>
       <button
         className="primary"
@@ -314,13 +360,27 @@ export function Members() {
           {p.owner ? (
             <span className="badge">所有者</span>
           ) : (
-            <button
-              className="quiet"
-              disabled={busy}
-              onClick={() => update(() => api.setDisabled(p.id, !p.disabled))}
-            >
-              {p.disabled ? '启用' : '禁用'}
-            </button>
+            <div className="member-actions">
+              <button
+                className="quiet"
+                disabled={busy}
+                onClick={() => {
+                  setSuccess('')
+                  setError('')
+                  setTarget(p)
+                }}
+              >
+                <KeyRound size={15} />
+                重置密码
+              </button>
+              <button
+                className="quiet"
+                disabled={busy}
+                onClick={() => update(() => api.setDisabled(p.id, !p.disabled))}
+              >
+                {p.disabled ? '启用' : '禁用'}
+              </button>
+            </div>
           )}
         </div>
       ))}

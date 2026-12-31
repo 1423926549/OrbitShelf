@@ -125,6 +125,32 @@ with sync_playwright() as pw:
     invitation=page.locator('.new-code code').inner_text()
     assert len(invitation)==6 and any(c.isdigit() for c in invitation) and any(c.isalpha() for c in invitation)
     page.locator('dialog').screenshot(path=shots/'members-test.png')
+    member = page.locator('.member').filter(has_text='tester2')
+    assert page.locator('.member').filter(has_text='admin').get_by_text('重置密码').count()==0
+    resets = []
+    page.on('request', lambda r: resets.append(r.url) if r.url.endswith('/reset-password') else None)
+    member.get_by_text('重置密码').click()
+    assert 'tester2' in page.locator('.reset-target').inner_text()
+    assert page.locator('[name=current]').count()==0
+    check_backdrop()
+    page.locator('dialog').screenshot(path=shots/'member-reset.png')
+    page.locator('[name=next]').fill('cancelled-password')
+    page.locator('[name=repeat]').fill('cancelled-password')
+    click('取消')
+    member.get_by_text('重置密码').click()
+    assert page.locator('[name=next]').input_value()==''
+    assert page.locator('[name=repeat]').input_value()==''
+    page.locator('[name=next]').fill('ui-member-password')
+    page.locator('[name=repeat]').fill('a-different-password')
+    click('确认重置')
+    page.get_by_text('两次输入的新密码不一致').wait_for()
+    page.locator('[name=repeat]').fill('ui-member-password')
+    with page.expect_request(lambda r: r.url.endswith('/reset-password')) as reset:
+        click('确认重置')
+    assert 'ui-member-password' not in reset.value.post_data
+    page.get_by_text('已重置「tester2」的密码').wait_for()
+    assert len(resets)==1
+    assert page.locator('.new-code code').inner_text()==invitation
     page.keyboard.press('Escape')
     check_rail()
     fixed = fixed_positions()
@@ -277,6 +303,13 @@ with sync_playwright() as pw:
     click('分类')
     assert '私有应用' not in page.locator('main').inner_text()
     assert page.locator('nav').get_by_text('管理').count()==0
+    click('登录')
+    page.locator('[name=login]').fill('tester2')
+    page.locator('[name=password]').fill('ui-member-password')
+    page.get_by_role('dialog').get_by_role('button',name='登录',exact=True).click()
+    page.get_by_title('个人中心 · tester2').wait_for()
+    click('个人中心')
+    click('退出登录')
     click('登录')
     click('使用邀请码注册')
     check_backdrop()

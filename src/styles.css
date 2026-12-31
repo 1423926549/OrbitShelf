@@ -378,6 +378,29 @@ dialog:has(.members) {
 .member > div {
   min-width: 0;
 }
+.member-actions,
+.reset-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  gap: 6px;
+}
+.member-actions .quiet {
+  gap: 5px;
+}
+.reset-target {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #192743;
+  overflow-wrap: anywhere;
+}
+.members [role='status'] {
+  color: #7de1ca;
+  overflow-wrap: anywhere;
+}
 .window-controls {
   display: flex;
   align-items: center;

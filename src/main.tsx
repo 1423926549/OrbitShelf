@@ -1078,7 +1078,7 @@ function Store() {
             {catalog.find((a) => a.id === pending)?.name}　{progress}
           </span>
         ) : (
-          <span>Orbit 星轨　·　0.1.5</span>
+          <span>Orbit 星轨　·　0.1.6</span>
         )}
         <button className="link" onClick={() => refresh(true)}>
           <RefreshCw size={14} />

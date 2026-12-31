@@ -124,6 +124,10 @@ export const invites = () => json<Invite[]>('/admin/invites')
 export const issue = () => post<{ id: string; code: string }>('/admin/invites', {})
 export const revoke = (id: string) => request('/admin/invites/' + id, { method: 'DELETE' })
 export const setDisabled = (id: string, disabled: boolean) => post('/admin/users/' + id, { disabled })
+export async function resetPassword({ id, login }: Member, password: string) {
+  const { salt } = await post<{ salt: string }>('/auth/salt', { login })
+  return post('/admin/users/' + id + '/reset-password', { login, next: await derive(password, salt) })
+}
 export async function accept(value: string) {
   if (!/^[0-9a-f]{64}$/.test(value)) throw Error('会话格式无效')
   try {

@@ -186,20 +186,30 @@ auth.post('/password', session, async (c) => {
   if (!prev || !(await keyed(c.env, 'verify:v1:' + name + ':' + current, prev)))
     fail(400, '当前密码不正确')
   const verifier = await keyed(c.env, 'verify:v1:' + name + ':' + next)
-  const [result] = await DB.batch([
-    DB.prepare('UPDATE accounts SET verifier=? WHERE user_id=? AND verifier=? AND disabled=0').bind(
-      verifier,
-      user.id,
-      prev,
-    ),
-    DB.prepare('DELETE FROM sessions WHERE user_id=? AND hash<>? AND changes()=1').bind(
-      user.id,
-      c.get('session'),
-    ),
-  ])
-  if (!result.meta.changes) fail(409, '账号已更新，请重新登录')
+  await replacePassword(DB, user.id, prev, verifier, c.get('session'))
   return c.json({ ok: true })
 })
+
+// Only a self-service password change keeps the calling session.
+async function replacePassword(
+  db: D1Database,
+  id: string,
+  previous: string,
+  verifier: string,
+  keepSession: string | null,
+) {
+  const [result] = await db.batch([
+    db.prepare(
+      `UPDATE accounts SET verifier=? WHERE user_id=? AND verifier=?
+       AND ${keepSession ? 'disabled=0' : 'owner=0'}`,
+    ).bind(verifier, id, previous),
+    db.prepare('DELETE FROM sessions WHERE user_id=? AND hash IS NOT ? AND changes()=1').bind(
+      id,
+      keepSession,
+    ),
+  ])
+  if (!result.meta.changes) fail(409, '账号已更新，请刷新后重试')
+}
 
 export const accounts = new Hono<Config>()
 accounts.get('/users', async (c) => {
@@ -207,6 +217,22 @@ accounts.get('/users', async (c) => {
     'SELECT u.id,u.login,a.owner,a.disabled FROM accounts a JOIN users u ON u.id=a.user_id ORDER BY a.owner DESC,u.login',
   ).all<User & { disabled: number }>()
   return c.json(results.map((u) => ({ ...u, owner: !!u.owner, disabled: !!u.disabled })))
+})
+accounts.post('/users/:id/reset-password', small, async (c) => {
+  const id = c.req.param('id')
+  if (id === c.get('user')?.id) fail(403, '请在个人中心修改自己的密码')
+  const { login, next } = await fields(c)
+  if (!valid(next)) fail(400, '请检查新密码')
+  const { DB } = c.env
+  const row = await DB.prepare('SELECT username,verifier FROM accounts WHERE user_id=? AND owner=0')
+    .bind(id)
+    .first<{ username: string; verifier: string }>()
+  if (!row) fail(404, '找不到成员')
+  if (username(login).name !== row.username) fail(409, '成员信息已变化，请刷新列表')
+  await limit(c, 'reset-password:' + id, 8)
+  const verifier = await keyed(c.env, 'verify:v1:' + row.username + ':' + next)
+  await replacePassword(DB, id, row.verifier, verifier, null)
+  return c.json({ ok: true })
 })
 accounts.post('/users/:id', small, async (c) => {
   const id = c.req.param('id')
